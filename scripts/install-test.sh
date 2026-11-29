@@ -135,6 +135,21 @@ for f in /System/Library/Libraries/libgnustep-base.so /System/Library/Libraries/
 done
 echo "OK (${ARCH}): pkg install NextBSD-gnustep installs the GNUstep core and what it links"
 
+# 5b. NextBSD-webkit (E52, nextbsd/nextbsd#740) on top: WebKit in
+#     /System/Library, with webkit-support's libraries in /usr.
+echo "=== pkg install NextBSD-webkit into the same root (${ARCH}) ==="
+$PKG install -y NextBSD-webkit
+for p in NextBSD-webkit NextBSD-webkit-support NextBSD-gnustep NextBSD-xlibre NextBSD-mesa; do
+  $PKG info -e "$p" || { echo "FAIL: pkg install NextBSD-webkit did not install $p" >&2; exit 1; }
+done
+for f in /System/Library/Libraries/libWPEWebKit-2.0.so.1 \
+         /System/Library/Frameworks/WebKit.framework/Versions/0/Headers/WebKit.h \
+         /usr/lib/libglib-2.0.so.0 /usr/lib/libsoup-3.0.so.0 /usr/lib/libgstreamer-1.0.so.0 \
+         /usr/lib/gio/modules/libgiognutls.so; do
+  [ -e "$ROOT$f" ] || { echo "FAIL: no $f after pkg install NextBSD-webkit" >&2; exit 1; }
+done
+echo "OK (${ARCH}): pkg install NextBSD-webkit installs WebKit, its libraries and what they link"
+
 # 6. The transitional NextBSD-everything (nextbsd/nextbsd#680) is empty and
 #    installs NextBSD-server; NextBSD-desktop, when nextbsd-desktop has
 #    published, installs NextBSD-server, NextBSD-gnustep and the desktop.
@@ -151,10 +166,10 @@ echo "OK (${ARCH}): the transitional NextBSD-everything installs NextBSD-server 
 if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
   echo "=== pkg install NextBSD-desktop into the same root (${ARCH}) ==="
   $PKG install -y NextBSD-desktop
-  for p in NextBSD-desktop NextBSD-desktop-apps NextBSD-gnustep NextBSD-toolchain NextBSD-server $deps; do
+  for p in NextBSD-desktop NextBSD-desktop-apps NextBSD-gnustep NextBSD-toolchain NextBSD-webkit NextBSD-server $deps; do
     $PKG info -e "$p" || { echo "FAIL: pkg install NextBSD-desktop did not install $p (or removed it)" >&2; exit 1; }
   done
-  echo "OK (${ARCH}): pkg install NextBSD-desktop installs NextBSD-server, NextBSD-gnustep, NextBSD-toolchain and the desktop apps"
+  echo "OK (${ARCH}): pkg install NextBSD-desktop installs NextBSD-server, NextBSD-gnustep, NextBSD-toolchain, NextBSD-webkit and the desktop apps"
   # NextBSD-desktop-apps' post-install: loginwindow's PAM service, and the
   # graphical login enabled in launchd's overrides; its config files.
   OVR="$ROOT/var/db/launchd.db/com.apple.launchd/overrides.plist"

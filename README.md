@@ -22,6 +22,8 @@ nextbsd-gnustep-support ───┤
 nextbsd-printing-support ──┤
 nextbsd-toolchain ─────────┤
 nextbsd-gnustep ───────────┤  (the GNUstep core)
+nextbsd-webkit-support ────┤
+nextbsd/WebKit ────────────┤  (WebKit, built by hand)
 nextbsd-desktop ───────────┘  (the desktop; optional until it publishes)
                │  repository_dispatch: userland-updated / contrib-updated
                ▼
@@ -137,10 +139,12 @@ pkg upgrade                    # rolling: picks up each new snapshot
 | `NextBSD-toolchain` | ✓ | ✓ | nextbsd-toolchain (on-machine clang/lld 19.1.7, gmake, pkgconf, Apple's Git, CMake, GNU m4/autoconf/automake/libtool and their private Perl) | compat, userland | — |
 | `NextBSD-gnustep` | ✓ | ✓ | nextbsd-gnustep's build, `nextbsd-gnustep-<arch>` (the GNUstep core from NextBSD's forks: tools-make, libobjc2, libs-base, libs-corebase, libs-gui, libs-back, libs-av; all in `/System/Library`: Libraries, Headers, Frameworks, Makefiles, Tools, Bundles, `Preferences/GNUstep.conf`). Not its SDK artifact | compat, userland, displayserver-support, xlibs, gnustep-support, printing-support, mesa-x11 | — |
 | `NextBSD-desktop-apps` | ✓ | ✓ | nextbsd-desktop's build, `nextbsd-desktop-<arch>` (WindowServer, loginwindow, Workspace, the Dock in `/System/Library/CoreServices`; Terminal, the settings apps, Software, Update, Installer, XLibre in `/System/Applications`; InnerSpace, the theme, the GNUstep `GlobalDefaults`; libWindowServerClient and the WindowServer tools in `/usr`), minus its `/etc`; plus loginwindow's LaunchDaemon in `/System/Library/LaunchDaemons`. Post-install: `/etc/pam.d/loginwindow` if missing, and the graphical login enabled at boot ([below](#the-desktop-package)). **Built only once nextbsd-desktop publishes** | compat, userland, displayserver-support, xlibs, mesa, mesa-x11, xlibre, gnustep-support, printing-support, gnustep | — |
+| `NextBSD-webkit-support` | ✓ | ✓ | nextbsd-webkit-support (the libraries WebKit needs, in `/usr`: GLib, libsoup, glib-networking's GnuTLS module, HarfBuzz, libwebp, libgcrypt, libtasn1, GStreamer 1.28 with its base, good, bad and libav plugins) | compat, userland, displayserver-support, mesa, gnustep-support | — |
+| `NextBSD-webkit` | ✓ | ✓ | nextbsd/WebKit's build, `nextbsd-webkit-<arch>` (WebKit, WPE with the GNUstep API, in `/System/Library`: libWPEWebKit and its processes, `WebKit.framework`, headers, `.pc` files) | compat, userland, displayserver-support, mesa, xlibre, gnustep-support, gnustep, webkit-support | — |
 | `pkg` | ✓ | ✓ | nextbsd-contrib's pkg artifact (NextBSD's pkg(8) 2.8.4; version from its `pkg.pc`) | compat | ✓ |
 | `NextBSD-server` (meta) | ✓ | ✓ | `SystemVersion.plist`, written by `build.sh`; the os-release post-install script | base, bootloader, kernel, userland, contrib, kernel-extensions-graphics, kernel-extensions (and -nvidia on amd64) and pkg | |
 | `NextBSD-everything` (transitional) | ✓ | ✓ | nothing: an empty package, not vital ([below](#nextbsd-everything-becomes-nextbsd-server)) | server | |
-| `NextBSD-desktop` (meta) | ✓ | ✓ | nothing. **Built only once nextbsd-desktop publishes** | server, gnustep, desktop-apps, toolchain | |
+| `NextBSD-desktop` (meta) | ✓ | ✓ | nothing. **Built only once nextbsd-desktop publishes** | server, gnustep, desktop-apps, toolchain, webkit | |
 
 Each package repackages one of its repo's `continuous` artifacts as is (nextbsd-mesa
 publishes two: `NextBSD-mesa` and `NextBSD-mesa-x11`), and every package of
@@ -152,7 +156,8 @@ userland, contrib, the kernel extensions and pkg. Everything else NextBSD publis
 **optional base package**: built and stamped like the core set, installed into `/usr`
 or `/usr/X11` (never `/usr/local`), but only installed when a user or an image asks for
 it by name, or through `NextBSD-desktop`, which brings `NextBSD-gnustep`, the desktop,
-`NextBSD-toolchain` (Software.app builds apps with its git, gmake and clang) and
+`NextBSD-toolchain` (Software.app builds apps with its git, gmake and clang),
+`NextBSD-webkit` (Software.app builds Browser.app against it) and
 what they link (maintainer decision,
 [nextbsd#571](https://github.com/nextbsd/nextbsd/issues/571); E47,
 [nextbsd#671](https://github.com/nextbsd/nextbsd/issues/671)).
@@ -168,6 +173,8 @@ what they link (maintainer decision,
 | `NextBSD-printing-support` | Apple's CUPS | gnustep-support |
 | `NextBSD-toolchain` | the on-machine compiler and build tools | — |
 | `NextBSD-gnustep` | the GNUstep core, in `/System/Library` | gnustep-support, printing-support, mesa-x11 (and what they need) |
+| `NextBSD-webkit-support` | the libraries WebKit needs | gnustep-support, mesa (and what they need) |
+| `NextBSD-webkit` | WebKit with the GNUstep API, in `/System/Library` | webkit-support, gnustep, xlibre (and what they need) |
 
 **Kernel and kexts must match.** Kexts are tied to the kernel ABI version (`27.0`), not to one
 exact kernel build (nextbsd-kernel#376). The kernel artifact's `KERNEL-BUILD-ID` holds that ABI

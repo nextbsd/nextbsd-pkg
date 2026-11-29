@@ -555,6 +555,34 @@ repkg NextBSD-gnustep gnustep-core "NextBSD GNUstep" \
   NextBSD-freebsd-compat NextBSD-userland NextBSD-displayserver-support NextBSD-xlibs \
   NextBSD-gnustep-support NextBSD-printing-support NextBSD-mesa-x11
 
+# --- 12c. NextBSD-webkit-support and NextBSD-webkit (E52, nextbsd/nextbsd#740) ---
+# nextbsd-webkit-support cross-builds the libraries WebKit needs, in /usr:
+# PCRE2, GLib (with its stub libintl), libpsl, nghttp2, libsoup, the GnuTLS
+# GIO module (/usr/lib/gio/modules), HarfBuzz, libwebp, libgpg-error,
+# libgcrypt, libtasn1, libogg, libvorbis and GStreamer 1.28 with its base,
+# good, bad and libav plugins (/usr/lib/gstreamer-1.0). nextbsd/WebKit
+# (branch gnustep) builds WebKit itself, WPE with the GNUstep API, all in
+# /System/Library: libWPEWebKit and its helper processes, WebKit.framework
+# (libWebKit, the GNUstep API, <WebKit/WebKit.h>), headers and .pc files.
+# Both are repackaged as is.
+#
+# Dependencies are their ELF NEEDED entries. webkit-support: libc and
+# friends from the compat base; ICU, libffi, libxml2 and libcurl from the
+# userland; freetype and libdrm from displayserver-support; libEGL
+# (GStreamer's GL library) from mesa; GnuTLS, nettle, SQLite, FFmpeg,
+# libsndfile and the image formats from gnustep-support. WebKit: the same
+# base and userland (libxslt and the blocks runtime too); freetype,
+# fontconfig, expat, libdrm and libxkbcommon from displayserver-support;
+# libepoxy from xlibre, and Mesa's EGL, which libepoxy loads at run time;
+# SQLite and the image formats from gnustep-support; libobjc, gnustep-base
+# and gnustep-gui from NextBSD-gnustep; the rest from webkit-support.
+repkg NextBSD-webkit-support webkit-support "NextBSD WebKit support libraries" \
+  NextBSD-freebsd-compat NextBSD-userland NextBSD-displayserver-support NextBSD-mesa \
+  NextBSD-gnustep-support
+repkg NextBSD-webkit webkit "NextBSD WebKit (WPE with the GNUstep API)" \
+  NextBSD-freebsd-compat NextBSD-userland NextBSD-displayserver-support NextBSD-mesa \
+  NextBSD-xlibre NextBSD-gnustep-support NextBSD-gnustep NextBSD-webkit-support
+
 # --- 13. pkg: NextBSD's own pkg(8) (pkg#19) ---
 # Built by nextbsd-contrib from its frozen pkg 2.8.4 with the NextBSD patches
 # (src/pkg, NEXTBSD.md): pkg comes only from the repository named NextBSD; a
@@ -578,10 +606,11 @@ repkg -a nextbsd-contrib-pkg -v "$PKGVER" pkg pkg "NextBSD package manager" \
 #   NextBSD-everything  transitional and empty: it depends on NextBSD-server,
 #                       so `pkg upgrade` on a machine that has it moves to
 #                       NextBSD-server. Removed after the transition.
-#   NextBSD-desktop     NextBSD-server, NextBSD-gnustep, the desktop (14c)
-#                       and NextBSD-toolchain (Software.app clones and builds
-#                       apps with git, gmake and clang); the Desktop Preview
-#                       images install it.
+#   NextBSD-desktop     NextBSD-server, NextBSD-gnustep, the desktop (14c),
+#                       NextBSD-toolchain (Software.app clones and builds
+#                       apps with git, gmake and clang) and NextBSD-webkit
+#                       (Software.app builds Browser.app against it); the
+#                       Desktop Preview images install it.
 # The display stack (nextbsd#571) and the E24 packages (D11; Gershwin's
 # nextbsd.txt) are deliberately not in NextBSD-server.
 #
@@ -982,8 +1011,8 @@ LUA
             NextBSD-gnustep)"
   _mconfig= _mscripts=
   DESKTOPMETA=$(mktemp -d /tmp/desktop-meta.XXXXXX)
-  deps NextBSD-server NextBSD-gnustep NextBSD-desktop-apps NextBSD-toolchain | metapkg NextBSD-desktop "NextBSD desktop" \
-    "Installs the NextBSD ${ARCH} desktop, snapshot ${VER}: NextBSD-server, GNUstep, the desktop apps and the developer toolchain Software.app builds with." \
+  deps NextBSD-server NextBSD-gnustep NextBSD-desktop-apps NextBSD-toolchain NextBSD-webkit | metapkg NextBSD-desktop "NextBSD desktop" \
+    "Installs the NextBSD ${ARCH} desktop, snapshot ${VER}: NextBSD-server, GNUstep, the desktop apps, WebKit and the developer toolchain Software.app builds with." \
     yes "$DESKTOPMETA" ""
 else
   echo "=== no art/nextbsd-desktop-${ARCH}.tar.gz (nextbsd-desktop has not published) — skipping NextBSD-desktop-apps and NextBSD-desktop ==="
