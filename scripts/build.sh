@@ -421,17 +421,18 @@ fi
 #
 # hdac(4) attaches to that controller first unless hw.snd.hdac.dsp_driver says
 # otherwise (nextbsd-kernel patch 0114; the kernel default, 1, keeps hdac). The
-# package sets it to 0, auto: hdac leaves an 8086:51c8 controller only when the
-# BIOS enabled the DSP and the firmware describes SoundWire links or an NHLT
-# DMIC, so HDA-codec machines keep hdac. Its own loader.conf.d file, so no
-# other package's setting is touched.
+# package sets it to 0, auto: hdac leaves a controller only when its id is one
+# the SOF driver matches (8086:51c8), the BIOS enabled the DSP, and the firmware
+# describes enabled SoundWire links (nextbsd-kernel#449). Every other controller,
+# and an HDA-codec laptop with or without DMICs, keeps hdac. Its own
+# loader.conf.d file, so no other package's setting is touched.
 HAVE_AUDIO=0
 if [ -f art/audio/audio-kexts-amd64.tar.gz ]; then
   mkdir -p stage/audio/System/Library/Extensions stage/audio/boot/loader.conf.d
   tar -C stage/audio/System/Library/Extensions -xzf art/audio/audio-kexts-amd64.tar.gz
   check_kext_build_ids stage/audio/System/Library/Extensions
   printf '# NextBSD-kernel-extensions-audio: let IntelSOFAudio.kext own DSP audio
-# controllers the firmware describes as SoundWire or DMIC machines.
+# controllers the firmware describes as SoundWire machines.
 hw.snd.hdac.dsp_driver="0"
 ' \
     > stage/audio/boot/loader.conf.d/IntelSOFAudio.conf
