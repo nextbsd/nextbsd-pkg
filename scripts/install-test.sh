@@ -70,7 +70,7 @@ if ls "$REPO"/NextBSD-kernel-extensions-graphics-*.pkg >/dev/null 2>&1; then
   deps="$deps NextBSD-kernel-extensions-graphics"
 fi
 if [ "$ARCH" = amd64 ]; then
-  deps="$deps NextBSD-kernel-extensions-nvidia"
+  deps="$deps NextBSD-kernel-extensions-nvidia NextBSD-kernel-extensions-audio"
 fi
 for p in $deps; do
   $PKG info -e "$p" || { echo "FAIL: $p not installed by NextBSD-server (SAT solver dropped it — file conflict?)" >&2; exit 1; }

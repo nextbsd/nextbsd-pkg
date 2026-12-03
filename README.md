@@ -12,6 +12,7 @@ nextbsd-kernel ────────────┤  continuous artifacts
 nextbsd-kernel-extensions ─┤  (raw .tar.gz, per arch)
 nextbsd-kernel-extensions-graphics ─┤
 nextbsd-kernel-extensions-nvidia ─┤  (amd64)
+nextbsd-kernel-extensions-audio ─┤  (amd64)
 nextbsd-userland ──────────┤
 nextbsd-contrib ───────────┤
 nextbsd-displayserver-support ─┤
@@ -127,6 +128,7 @@ pkg upgrade                    # rolling: picks up each new snapshot
 | `NextBSD-kernel-extensions` | ✓ | ✓ | nextbsd-kernel-extensions (kexts built from FreeBSD's driver sources, 90 on amd64 and 101 on arm64: NICs such as IntelEM and RealtekRE, Wi-Fi (the Wlan family, IntelIwlwifi with its firmware on amd64), USB and HID drivers, storage controllers, the Bluetooth stack and AutoFS; each loads when its hardware appears or when its software asks) | kernel | ✓ |
 | `NextBSD-kernel-extensions-graphics` | ✓ | ✓ | nextbsd-kernel-extensions-graphics (drm graphics kexts per arch) | kernel | ✓ |
 | `NextBSD-kernel-extensions-nvidia` | ✓ | — | nextbsd-kernel-extensions-nvidia (NVIDIAGraphics595 + modeset/core kexts, GSP firmware, the NVIDIA595 userland bundle) | kernel-extensions-graphics | ✓ |
+| `NextBSD-kernel-extensions-audio` | ✓ | — | nextbsd-kernel-extensions-audio (IntelSOFAudio: the Intel SOF audio DSP, SoundWire and the RT1316/RT714 codecs, with the sof-bin firmware; `/boot/loader.conf.d/IntelSOFAudio.conf` sets `hw.snd.hdac.dsp_driver="0"` so hdac leaves SoundWire machines on 8086:51c8 to it) | kernel | ✓ |
 | `NextBSD-userland` | ✓ | ✓ | nextbsd-userland (Darwin Mach runtime + daemons) | compat, kernel | ✓ |
 | `NextBSD-contrib` | ✓ | ✓ | nextbsd-contrib (third-party base programs: sudo, zsh, pico) | compat | ✓ |
 | `NextBSD-displayserver-support` | ✓ | ✓ | nextbsd-displayserver-support (in `/usr`: libdrm, pixman, expat, freetype, fontconfig, libxkbcommon, xkeyboard-config, epoll-shim, the IOKit libudev, libevdev, mtdev, libinput, the linux-input shim; the `org.nextbsd.fc-cache` LaunchDaemon) | compat, userland | — |
@@ -182,7 +184,7 @@ version, and every kext records it in its Info.plist as `NBSDKernelABIVersion` a
 `NBSDKernelBuildID`, which this check compares. If any kext differs, the whole run fails before
 anything is packaged: a mismatched pair boots and then panics in an unrelated driver. The ABI
 version is bumped by hand (27.1.0, ...) when a kernel change needs kexts rebuilt. Rebuild the kexts against the
-current kernel (nextbsd-kernel-extensions and nextbsd-kernel-extensions-graphics, then nextbsd-kernel-extensions-nvidia) and rerun.
+current kernel (nextbsd-kernel-extensions and nextbsd-kernel-extensions-graphics, then nextbsd-kernel-extensions-nvidia and nextbsd-kernel-extensions-audio) and rerun.
 
 The NVIDIA userland bundle in `NextBSD-kernel-extensions-nvidia` links libX11, libXext, libdrm
 and libgbm. Its package lists them as `shlibs_required_ignore`, so pkg doesn't pull X or

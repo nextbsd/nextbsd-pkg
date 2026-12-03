@@ -289,7 +289,7 @@ check_kext_build_ids() {
   if [ "$_bad" -ne 0 ]; then
     echo "ERROR: $_bad of $_n kexts were not built for kernel ${KERNEL_BUILD_ID}; refusing to package." >&2
     echo "       Rebuild the kexts against the current kernel first (nextbsd-kernel-extensions-graphics," >&2
-    echo "       then nextbsd-kernel-extensions-nvidia), then rerun this workflow." >&2
+    echo "       then nextbsd-kernel-extensions-nvidia and -audio), then rerun this workflow." >&2
     exit 1
   fi
   echo "=== KERNEL-BUILD-ID: all $_n kexts in $1 built for kernel ${KERNEL_BUILD_ID} ==="
@@ -411,6 +411,40 @@ ${KXIGNORE}"
   HAVE_NVIDIA=1
 elif [ "$ARCH" = amd64 ]; then
   echo "ERROR: amd64 but no nvidia-kexts-amd64.tar.gz from nextbsd-kernel-extensions-nvidia" >&2
+  exit 1
+fi
+
+# --- 3c. NextBSD-kernel-extensions-audio (amd64; nextbsd-kernel-extensions-audio) ---
+# IntelSOFAudio.kext (E39, nextbsd/nextbsd#643): the Intel audio DSP (SOF),
+# SoundWire and its codecs, with the sof-bin firmware inside. kextd loads it by
+# its IOPCIPrimaryMatch personality (8086:51c8, Alder Lake-P).
+#
+# hdac(4) attaches to that controller first unless hw.snd.hdac.dsp_driver says
+# otherwise (nextbsd-kernel patch 0114; the kernel default, 1, keeps hdac). The
+# package sets it to 0, auto: hdac leaves a controller only when its id is one
+# the SOF driver matches (8086:51c8), the BIOS enabled the DSP, and the firmware
+# describes enabled SoundWire links (nextbsd-kernel#449). Every other controller,
+# and an HDA-codec laptop with or without DMICs, keeps hdac. Its own
+# loader.conf.d file, so no other package's setting is touched.
+HAVE_AUDIO=0
+if [ -f art/audio/audio-kexts-amd64.tar.gz ]; then
+  mkdir -p stage/audio/System/Library/Extensions stage/audio/boot/loader.conf.d
+  tar -C stage/audio/System/Library/Extensions -xzf art/audio/audio-kexts-amd64.tar.gz
+  check_kext_build_ids stage/audio/System/Library/Extensions
+  printf '# NextBSD-kernel-extensions-audio: let IntelSOFAudio.kext own DSP audio
+# controllers the firmware describes as SoundWire machines.
+hw.snd.hdac.dsp_driver="0"
+' \
+    > stage/audio/boot/loader.conf.d/IntelSOFAudio.conf
+  chmod 0644 stage/audio/boot/loader.conf.d/IntelSOFAudio.conf
+  chown -R 0:0 stage/audio
+  find stage/audio/System/Library/Extensions -maxdepth 1 -name '*.kext' -exec chmod -R go-w {} +
+  echo "=== staged audio kexts ==="; ls -1 stage/audio/System/Library/Extensions
+  mkpkg NextBSD-kernel-extensions-audio stage/audio "NextBSD audio kernel extensions" "$(dep NextBSD-kernel)"
+  no_mesa_x_llvm NextBSD-kernel-extensions-audio
+  HAVE_AUDIO=1
+elif [ "$ARCH" = amd64 ]; then
+  echo "ERROR: amd64 but no audio-kexts-amd64.tar.gz from nextbsd-kernel-extensions-audio" >&2
   exit 1
 fi
 
@@ -730,6 +764,7 @@ LUA
   [ "$HAVE_KEXTS" = 1 ] && echo "  NextBSD-kernel-extensions-graphics: { origin: \"nextbsd/NextBSD-kernel-extensions-graphics\", version: \"${VER}\" }"
   echo "  NextBSD-kernel-extensions: { origin: \"nextbsd/NextBSD-kernel-extensions\", version: \"${VER}\" }"
   [ "$HAVE_NVIDIA" = 1 ] && echo "  NextBSD-kernel-extensions-nvidia: { origin: \"nextbsd/NextBSD-kernel-extensions-nvidia\", version: \"${VER}\" }"
+  [ "$HAVE_AUDIO" = 1 ] && echo "  NextBSD-kernel-extensions-audio: { origin: \"nextbsd/NextBSD-kernel-extensions-audio\", version: \"${VER}\" }"
   echo "}"
 } | metapkg NextBSD-server "NextBSD server" \
       "Installs the NextBSD ${ARCH} server system, snapshot ${VER}: base, boot loader, kernel, kernel extensions, userland, contrib and pkg." \
