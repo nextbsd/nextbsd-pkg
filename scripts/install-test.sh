@@ -79,6 +79,11 @@ done
 SYSVER=/System/Library/CoreServices/SystemVersion.plist
 _owner=$($PKG which -q "$SYSVER" || true)
 [ "${_owner%-[0-9]*}" = NextBSD-server ] || { echo "FAIL: $SYSVER is owned by '${_owner}', not NextBSD-server" >&2; exit 1; }
+# Its FreeBSDRelease is the installed world's freebsd-version -u without the
+# patch level (nextbsd/nextbsd#793).
+_fbsdrel=$(awk '/<key>FreeBSDRelease<\/key>/ { getline; gsub(/.*<string>|<\/string>.*/, ""); print; exit }' "$ROOT$SYSVER")
+_world=$(sed -n 's/^USERLAND_VERSION="\(.*\)"$/\1/p' "$ROOT/bin/freebsd-version" | head -1)
+[ -n "$_fbsdrel" ] && [ "$_fbsdrel" = "${_world%-p[0-9]*}" ] || { echo "FAIL: $SYSVER FreeBSDRelease '${_fbsdrel}' doesn't match the world's freebsd-version -u '${_world}'" >&2; exit 1; }
 
 # 3. NextBSD-contrib's sudo must arrive setuid root: the bit is set at build time
 #    and survives tar + pkg create, but a chown in any step would clear it and
