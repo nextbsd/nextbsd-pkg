@@ -181,6 +181,19 @@ repkg() {
 # --- 1. NextBSD-freebsd-compat (the compat base: libc/libs, PAM, commands) ---
 mkdir -p stage/compat
 tar -C stage/compat -xzf "art/nextbsd-base-${ARCH}.tar.gz"
+# The FreeBSD release the base is built from, for SystemVersion.plist's
+# FreeBSDRelease (nextbsd/nextbsd#793): the compat world's own
+# freebsd-version, which its build stamps from FREEBSD_BRANCH (releng/15.1 ->
+# 15.1-RELEASE-pN), without the patch level. Taking it from the world itself
+# means the key and `freebsd-version -u` can't disagree, and a base move
+# (releng/15.2) changes both in the same build, never by hand.
+NBFREEBSDRELEASE=$(sed -n 's/^USERLAND_VERSION="\(.*\)"$/\1/p' stage/compat/bin/freebsd-version 2>/dev/null | head -1)
+NBFREEBSDRELEASE=${NBFREEBSDRELEASE%-p[0-9]*}
+case "$NBFREEBSDRELEASE" in
+  [0-9]*.[0-9]*-RELEASE|[0-9]*.[0-9]*-STABLE|[0-9]*.[0-9]*-BETA[0-9]*|[0-9]*.[0-9]*-RC[0-9]*|[0-9]*.[0-9]*-PRERELEASE|[0-9]*.[0-9]*-CURRENT) ;;
+  *) echo "ERROR: can't read the FreeBSD release from the base's bin/freebsd-version (got '${NBFREEBSDRELEASE}')" >&2; exit 1 ;;
+esac
+echo "=== FreeBSD base release: ${NBFREEBSDRELEASE} ==="
 # base<->userland collisions are stripped UPSTREAM in nextbsd-freebsd-compat
 # (scripts/strip-collisions.sh — self-policing: it fails the base build on any
 # base<->userland overlap not in its allowlist), so the base tarball arrives
@@ -691,13 +704,17 @@ metapkg() {
 # source) read it. The keys are Darwin's; NBSDBuildDate is NextBSD's, named
 # like the kexts' NBSDKernelBuildID. NextBSD-everything owned it until
 # nextbsd/nextbsd#680; NextBSD-desktop requires NextBSD-server, so a desktop
-# system has it too.
+# system has it too. FreeBSDRelease (nextbsd/nextbsd#793) is NextBSD's too:
+# the FreeBSD release the base is built from (step 1), which `sw_vers
+# -freebsdRelease` prints and serveradmin takes as the jails' target release.
 mkdir -p stage/server/System/Library/CoreServices
 cat > stage/server/System/Library/CoreServices/SystemVersion.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>FreeBSDRelease</key>
+	<string>${NBFREEBSDRELEASE}</string>
 	<key>NBSDBuildDate</key>
 	<string>${NBBUILDDATE}</string>
 	<key>ProductBuildVersion</key>
