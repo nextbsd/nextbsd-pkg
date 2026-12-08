@@ -819,8 +819,9 @@ deps NextBSD-server | metapkg NextBSD-everything "NextBSD (transitional)" \
 # rooted at /:
 #   /System/Library/CoreServices  WindowServer, loginwindow, Workspace, the
 #                                 Dock, ScreenCaptureAgent
-#   /System/Applications          Terminal, the settings apps, Software,
-#                                 Update, Installer, XLibre (Xnextbsd)
+#   /System/Applications          Terminal, Software, Update, Installer,
+#                                 XLibre (Xnextbsd); the settings apps in
+#                                 its Preferences folder
 #   /System/Library               InnerSpace, DockExtras, the theme, fonts,
 #                                 the nextbsd GNUstep backend bundle, Tools,
 #                                 the WindowServer LaunchDaemon (Disabled)
