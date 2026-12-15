@@ -769,6 +769,49 @@ if f ~= nil then
     end
   end
 end
+
+-- org.nextbsd.serverd (nextbsd-userland#709) replaces the org.nextbsd.jails
+-- and org.nextbsd.crashdumps-refresh boot jobs. It ships disabled and
+-- serveradmin turns it on where jails or crash-dump sending are set up; a
+-- computer set up before it came has either old job enabled in launchd's
+-- overrides database instead. Enable serverd there, once (only while it has
+-- no entry of its own, so serveradmin's later choice stands). From the
+-- next boot, as with the desktop's jobs: no launchctl here.
+do
+  local ovr = "/var/db/launchd.db/com.apple.launchd/overrides.plist"
+  local f = io.open(ovr, "r")
+  if f ~= nil then
+    local s = f:read("*a")
+    f:close()
+    local function enabled(label)
+      local _, j = s:find("<key>" .. label .. "</key>", 1, true)
+      if j == nil then return false end
+      local d = s:match("^%s*(<dict>.-</dict>)", j + 1)
+      return d ~= nil and d:find("<key>Disabled</key>%s*<false/>") ~= nil
+    end
+    if s:sub(1, 6) ~= "bplist" and
+       not s:find("<key>org.nextbsd.serverd</key>", 1, true) and
+       (enabled("org.nextbsd.jails") or enabled("org.nextbsd.crashdumps-refresh")) then
+      local last, p = nil, 1
+      while true do
+        local a = s:find("</dict>", p, true)
+        if a == nil then break end
+        last, p = a, a + 1
+      end
+      if last ~= nil then
+        s = s:sub(1, last - 1) .. "\t<key>org.nextbsd.serverd</key>\n\t<dict>\n" ..
+            "\t\t<key>Disabled</key>\n\t\t<false/>\n\t</dict>\n" .. s:sub(last)
+        local out = io.open(ovr .. ".new", "w")
+        if out ~= nil then
+          out:write(s)
+          out:close()
+          os.rename(ovr .. ".new", ovr)
+          pkg.print_msg("NextBSD-server: serverd now starts this computer's jails and points its crash dumps; it starts at the next boot")
+        end
+      end
+    end
+  end
+end
 LUA
 {
   echo "deps: {"
