@@ -140,16 +140,12 @@ for f in /System/Library/Libraries/libgnustep-base.so /System/Library/Libraries/
 done
 echo "OK (${ARCH}): pkg install NextBSD-gnustep installs the GNUstep core and what it links"
 
-# 5b. NextBSD-webkit and NextBSD-webkit-support (E77, nextbsd/nextbsd#975)
-#     are transitional: empty, with no dependencies. WebKit comes from
-#     Software.app with Browser.
-echo "=== pkg install NextBSD-webkit NextBSD-webkit-support (transitional) into the same root (${ARCH}) ==="
-$PKG install -y NextBSD-webkit NextBSD-webkit-support
-for p in NextBSD-webkit NextBSD-webkit-support; do
-  [ -z "$($PKG query '%Fp' "$p")" ] || { echo "FAIL: $p owns files" >&2; exit 1; }
-  [ -z "$($PKG query '%dn' "$p")" ] || { echo "FAIL: $p depends on something" >&2; exit 1; }
-done
-echo "OK (${ARCH}): NextBSD-webkit and NextBSD-webkit-support are empty and transitional"
+# 5b. No WebKit packages (E77, nextbsd/nextbsd#975): Software.app installs
+#     WebKit with Browser from webkit-on-gnustep.
+echo "=== no NextBSD-webkit* in the repository (${ARCH}) ==="
+w=$($PKG rquery -a '%n' | grep -i '^NextBSD-webkit' || true)
+[ -z "$w" ] || { echo "FAIL: the repository has WebKit packages: $w" >&2; exit 1; }
+echo "OK (${ARCH}): no WebKit packages"
 
 # 6. The transitional NextBSD-everything (nextbsd/nextbsd#680) is empty and
 #    installs NextBSD-server; NextBSD-desktop, when nextbsd-desktop has

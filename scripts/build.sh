@@ -606,8 +606,9 @@ repkg NextBSD-gnustep gnustep-core "NextBSD GNUstep" \
 # Software.app installs WebKit with Browser from webkit-on-gnustep: the
 # engine SDK, WebKit.framework and NextBSD's GStreamer plugins, into the
 # domain chosen. NextBSD-webkit and NextBSD-webkit-support, which held
-# nextbsd/WebKit and nextbsd-webkit-support's builds, are transitional and
-# empty now (14e), so `pkg upgrade` takes their files away.
+# nextbsd/WebKit and nextbsd-webkit-support's builds, aren't built at all
+# (maintainer decision, 2026-12-17; nextbsd-pkg#69). A system installed
+# before then still has them: `pkg delete NextBSD-webkit NextBSD-webkit-support`.
 
 # --- 13. pkg: NextBSD's own pkg(8) (pkg#19) ---
 # Built by nextbsd-contrib from its frozen pkg 2.8.4 with the NextBSD patches
@@ -1092,37 +1093,6 @@ LUA
 else
   echo "=== no art/nextbsd-desktop-${ARCH}.tar.gz (nextbsd-desktop has not published) — skipping NextBSD-desktop-apps and NextBSD-desktop ==="
 fi
-
-# --- 14e. NextBSD-webkit and NextBSD-webkit-support (transitional, empty; E77) ---
-# They held WebKit (nextbsd/WebKit, in /System/Library) and the libraries it
-# needed (nextbsd-webkit-support, in /usr). Software.app installs WebKit
-# with Browser from webkit-on-gnustep now, and an old /System WebKit would
-# come before it on the library path. Their new versions have no files and
-# no dependencies, so `pkg upgrade` replaces the old ones and their files go;
-# nothing else in base needs those libraries. Removed after the transition.
-#
-# Their old files go with the upgrade but the folders that held them stay,
-# empty (nextbsd-pkg#67). A post-install script in each removes those
-# folders (scripts/webkit-leftover-dirs.txt) when they're empty; os.remove
-# fails on one that still has anything in it, and that's left alone. Both
-# carry it: whichever is upgraded last finds the folders empty.
-webkit_leftovers_lua() {
-  echo '-- Remove the folders NextBSD-webkit and NextBSD-webkit-support left, if empty (nextbsd-pkg#67).'
-  echo 'local dirs = {'
-  grep -v '^#' scripts/webkit-leftover-dirs.txt | sed 's/.*/  "&",/'
-  echo '}'
-  echo 'for _, d in ipairs(dirs) do os.remove(d) end'
-}
-WEBKITMETA=$(mktemp -d /tmp/webkit-meta.XXXXXX)
-webkit_leftovers_lua > "$WEBKITMETA/pkg-post-install.lua"
-printf '' | metapkg NextBSD-webkit "NextBSD WebKit (transitional)" \
-  "Transitional package: WebKit comes from Software.app now, with Browser (webkit-on-gnustep). It has no files and will be removed." \
-  no "$WEBKITMETA" ""
-WEBKITSUPPORTMETA=$(mktemp -d /tmp/webkit-support-meta.XXXXXX)
-webkit_leftovers_lua > "$WEBKITSUPPORTMETA/pkg-post-install.lua"
-printf '' | metapkg NextBSD-webkit-support "NextBSD WebKit support libraries (transitional)" \
-  "Transitional package: WebKit and its libraries come from Software.app now, with Browser (webkit-on-gnustep). It has no files and will be removed." \
-  no "$WEBKITSUPPORTMETA" ""
 
 # --- Layer A (nextbsd#370): fail if any two component packages co-own a path,
 #     BEFORE cataloging/publishing. Fast + deterministic; names the culprit. ---
