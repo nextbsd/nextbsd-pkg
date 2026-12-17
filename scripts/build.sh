@@ -1100,11 +1100,26 @@ fi
 # come before it on the library path. Their new versions have no files and
 # no dependencies, so `pkg upgrade` replaces the old ones and their files go;
 # nothing else in base needs those libraries. Removed after the transition.
+#
+# Their old files go with the upgrade but the folders that held them stay,
+# empty (nextbsd-pkg#67). A post-install script in each removes those
+# folders (scripts/webkit-leftover-dirs.txt) when they're empty; os.remove
+# fails on one that still has anything in it, and that's left alone. Both
+# carry it: whichever is upgraded last finds the folders empty.
+webkit_leftovers_lua() {
+  echo '-- Remove the folders NextBSD-webkit and NextBSD-webkit-support left, if empty (nextbsd-pkg#67).'
+  echo 'local dirs = {'
+  grep -v '^#' scripts/webkit-leftover-dirs.txt | sed 's/.*/  "&",/'
+  echo '}'
+  echo 'for _, d in ipairs(dirs) do os.remove(d) end'
+}
 WEBKITMETA=$(mktemp -d /tmp/webkit-meta.XXXXXX)
+webkit_leftovers_lua > "$WEBKITMETA/pkg-post-install.lua"
 printf '' | metapkg NextBSD-webkit "NextBSD WebKit (transitional)" \
   "Transitional package: WebKit comes from Software.app now, with Browser (webkit-on-gnustep). It has no files and will be removed." \
   no "$WEBKITMETA" ""
 WEBKITSUPPORTMETA=$(mktemp -d /tmp/webkit-support-meta.XXXXXX)
+webkit_leftovers_lua > "$WEBKITSUPPORTMETA/pkg-post-install.lua"
 printf '' | metapkg NextBSD-webkit-support "NextBSD WebKit support libraries (transitional)" \
   "Transitional package: WebKit and its libraries come from Software.app now, with Browser (webkit-on-gnustep). It has no files and will be removed." \
   no "$WEBKITSUPPORTMETA" ""
