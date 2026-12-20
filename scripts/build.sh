@@ -276,6 +276,72 @@ _mscripts=$COMPATMETA
 mkpkg NextBSD-freebsd-compat stage/compat "NextBSD base system" ""
 _mscripts=
 
+# --- 1b. NextBSD-overlays (the configuration files in nextbsd-overlays, #43 there) ---
+# The system's own files are always replaced by updates; everything else is
+# only added if it is missing. nextbsd-overlays says which is which:
+#   system-files   packaged here, so an upgrade replaces them. Where nothing
+#                  owned the file before, pkg keeps an edited one as .pkgsave.
+#   machine-files  accounts, hosts, fstab, the channel: left out altogether;
+#                  only the image build puts them down.
+#   the rest       PAM, sshd_config, sudoers, sysctl.conf, ...: packaged as
+#                  copies in /usr/share/nextbsd/defaults. The post-install
+#                  script copies one to its place only where there is none.
+mkdir -p art/overlays stage/overlays
+tar -C art/overlays --strip-components=1 -xzf art/nextbsd-overlays.tar.gz
+OVSEED=/usr/share/nextbsd/defaults
+OVMETA=$(mktemp -d /tmp/overlays-meta.XXXXXX)
+for l in system-files machine-files; do
+  [ -s "art/overlays/$l" ] || { echo "ERROR: nextbsd-overlays has no $l" >&2; exit 1; }
+  sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "art/overlays/$l" | while IFS= read -r _pat; do
+    ( cd art/overlays/rootfs && for f in $_pat; do
+        if [ -e "$f" ] || [ -L "$f" ]; then echo "$f"; fi
+      done )
+  done | sort > "$OVMETA.$l"
+  [ -s "$OVMETA.$l" ] || { echo "ERROR: nextbsd-overlays' $l matches nothing" >&2; exit 1; }
+done
+( cd art/overlays/rootfs && find . \( -type f -o -type l \) | sed 's#^\./##' ) | sort > "$OVMETA.all"
+sort "$OVMETA.system-files" "$OVMETA.machine-files" | comm -23 "$OVMETA.all" - > "$OVMETA.seed"
+while IFS= read -r f; do
+  mkdir -p "stage/overlays/${f%/*}"
+  cp -P "art/overlays/rootfs/$f" "stage/overlays/$f"
+done < "$OVMETA.system-files"
+while IFS= read -r f; do
+  [ ! -L "art/overlays/rootfs/$f" ] || { echo "ERROR: $f is a link; pkg.copy can't seed it" >&2; exit 1; }
+  mkdir -p "stage/overlays${OVSEED}/${f%/*}"
+  cp "art/overlays/rootfs/$f" "stage/overlays${OVSEED}/$f"
+done < "$OVMETA.seed"
+chown -R -h 0:0 stage/overlays
+find stage/overlays -type f -exec chmod 0644 {} +
+# pkg.copy keeps the mode, and sudo refuses a sudoers that is not 0440.
+chmod 0440 "stage/overlays${OVSEED}/private/etc/sudoers"
+{
+  echo '-- NextBSD-overlays post-install (nextbsd/nextbsd-overlays#43): add the'
+  echo '-- configuration files that are missing. An existing one is never changed.'
+  printf 'local SEED = "%s/"\nlocal FILES = {\n' "$OVSEED"
+  sed 's/.*/  "&",/' "$OVMETA.seed"
+  echo '}'
+  cat <<'LUA'
+for _, f in ipairs(FILES) do
+  local dst = "/" .. f
+  if pkg.stat(dst) == nil then
+    local dir = dst:match("^(.*)/")
+    if pkg.stat(dir) == nil then
+      pkg.exec({ "/bin/mkdir", "-p", pkg_rootdir .. dir })
+    end
+    pkg.copy(SEED .. f, dst)
+    if pkg.stat(dst) ~= nil then
+      pkg.print_msg("NextBSD-overlays: added " .. dst:gsub("^/private", "") .. ", which was missing")
+    else
+      pkg.print_msg("NextBSD-overlays: could not add " .. dst:gsub("^/private", ""))
+    end
+  end
+end
+LUA
+} > "$OVMETA/pkg-post-install.lua"
+_mscripts=$OVMETA
+mkpkg NextBSD-overlays stage/overlays "NextBSD system configuration files" "$(dep NextBSD-freebsd-compat)"
+_mscripts=
+
 # --- 2. NextBSD-kernel (just the stripped kernel binary from the obj tree) ---
 mkdir -p stage/kernel/boot/kernel
 KPATH=$(tar tzf "art/nextbsd-kernel-${ARCH}.tar.gz" | grep -E 'sys/NEXTBSD/kernel$' | head -1)
@@ -825,6 +891,7 @@ LUA
   echo "deps: {"
   echo "  NextBSD-freebsd-compat: { origin: \"nextbsd/NextBSD-freebsd-compat\", version: \"${VER}\" }"
   echo "  NextBSD-bootloader: { origin: \"nextbsd/NextBSD-bootloader\", version: \"${VER}\" }"
+  echo "  NextBSD-overlays: { origin: \"nextbsd/NextBSD-overlays\", version: \"${VER}\" }"
   echo "  NextBSD-kernel: { origin: \"nextbsd/NextBSD-kernel\", version: \"${VER}\" }"
   echo "  NextBSD-userland: { origin: \"nextbsd/NextBSD-userland\", version: \"${VER}\" }"
   echo "  NextBSD-contrib: { origin: \"nextbsd/NextBSD-contrib\", version: \"${VER}\" }"
@@ -905,18 +972,9 @@ deps NextBSD-server | metapkg NextBSD-everything "NextBSD (transitional)" \
 # gnustep-gui).
 #
 # Configuration, as the rest of NextBSD handles it:
-#   - /etc belongs to nextbsd-overlays, never to a package (pkg#25), so
-#     `pkg upgrade` can't touch an admin's /etc. /etc/pam.d/loginwindow,
-#     loginwindow's PAM service, is in no package's file list. Its one
-#     source is nextbsd-overlays' rootfs/private/etc/pam.d/loginwindow,
-#     which new images get; the workflow downloads it as
-#     art/overlays-pam.d-loginwindow, and its text is embedded in the
-#     post-install script, which writes /etc/pam.d/loginwindow only where
-#     it is missing (seed.sh's rule), so a system from an older image can
-#     log in graphically too. An existing file, edited or not, is never
-#     replaced, and pkg delete leaves it. Until nextbsd-overlays has the
-#     file, the desktop artifact's own copy (builds before
-#     nextbsd-desktop#2) is used; the artifact's /etc is never packaged.
+#   - /etc/pam.d/loginwindow, loginwindow's PAM service, is nextbsd-overlays':
+#     NextBSD-overlays adds it where it is missing. The artifact's /etc is
+#     never packaged.
 #   - /System/Library/Preferences/org.nextbsd.WindowServer.plist is under
 #     /System, which packages own, but it holds the WindowServer's
 #     system-wide settings (keyboard layout, touchpad) for the admin to
@@ -959,28 +1017,10 @@ if [ -f "art/nextbsd-desktop-${ARCH}.tar.gz" ]; then
   cp "$LWRES/org.nextbsd.loginwindow.plist" stage/desktop/System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist
   chown 0:0 stage/desktop/System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist
   chmod 0644 stage/desktop/System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist
-  # loginwindow's PAM service, for the post-install script: nextbsd-overlays'
-  # copy, else the artifact's own (builds before nextbsd-desktop#2).
-  PAMTEXT=tool/pam.d-loginwindow
-  if [ -s art/overlays-pam.d-loginwindow ]; then
-    cp art/overlays-pam.d-loginwindow "$PAMTEXT"
-    echo "=== /etc/pam.d/loginwindow text: nextbsd-overlays ==="
-  elif tar -xzOf "art/nextbsd-desktop-${ARCH}.tar.gz" ./etc/pam.d/loginwindow > "$PAMTEXT" 2>/dev/null && [ -s "$PAMTEXT" ]; then
-    echo "=== /etc/pam.d/loginwindow text: nextbsd-desktop's artifact (nextbsd-overlays has none yet) ==="
-  else
-    echo "ERROR: no /etc/pam.d/loginwindow text, neither from nextbsd-overlays nor from nextbsd-desktop's artifact" >&2
-    exit 1
-  fi
-  ! grep -q ']==]' "$PAMTEXT" || { echo "ERROR: /etc/pam.d/loginwindow contains ]==], which ends the Lua string" >&2; exit 1; }
-
   DESKTOPAPPSMETA=$(mktemp -d /tmp/desktop-apps-meta.XXXXXX)
-  {
-    echo '-- NextBSD-desktop-apps post-install (nextbsd/nextbsd#676).'
-    printf 'local PAM_TEXT = [==[\n'
-    cat "$PAMTEXT"
-    printf ']==]\n'
-  } > "$DESKTOPAPPSMETA/pkg-post-install.lua"
-  cat >> "$DESKTOPAPPSMETA/pkg-post-install.lua" <<'LUA'
+
+  cat > "$DESKTOPAPPSMETA/pkg-post-install.lua" <<'LUA'
+-- NextBSD-desktop-apps post-install (nextbsd/nextbsd#676).
 local function exists(p) return pkg.stat(p) ~= nil end
 local function mkdirp(d)
   if not exists(d) then
@@ -988,24 +1028,7 @@ local function mkdirp(d)
   end
 end
 
--- 1. loginwindow's PAM service, only where there is none (/etc is the
---    admin's; nextbsd-pkg#25). PAM_TEXT is nextbsd-overlays'
---    rootfs/private/etc/pam.d/loginwindow, embedded when the package was
---    built.
-local pam = "/etc/pam.d/loginwindow"
-if not exists(pam) then
-  mkdirp("/etc/pam.d")
-  local out = io.open(pam, "w")
-  if out ~= nil then
-    out:write(PAM_TEXT)
-    out:close()
-    pkg.print_msg("NextBSD-desktop-apps: installed " .. pam)
-  else
-    pkg.print_msg("NextBSD-desktop-apps: could not write " .. pam .. "; the graphical login cannot authenticate without it")
-  end
-end
-
--- 2. Boot into the graphical login: enable org.nextbsd.WindowServer and
+-- Boot into the graphical login: enable org.nextbsd.WindowServer and
 --    org.nextbsd.loginwindow in launchd's overrides database, as
 --    `launchctl load -w` does. First install only: an upgrade keeps what
 --    the admin chose.
