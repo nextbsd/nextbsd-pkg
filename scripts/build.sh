@@ -246,7 +246,35 @@ chown -R 0:0 stage/bootloader-gershwin
 chmod 0644 stage/bootloader-gershwin/boot/loader.conf.d/bootsplash.conf
 mkpkg NextBSD-bootloader-gershwin stage/bootloader-gershwin "NextBSD grey boot splash for Gershwin" "$(dep NextBSD-bootloader)"
 
+# The trusted certificates (nextbsd/nextbsd-overlays#43). This package brings
+# /usr/share/certs, but programs read /etc/ssl (cert.pem, certs/), which
+# certctl(8) makes from it and no package owns. The image build makes it once;
+# this post-install script makes it again on every upgrade, so an installed
+# system gets new certificate authorities and drops withdrawn ones. certctl
+# also reads /usr/local/share/certs/trusted and untrusted, where an admin adds
+# or blocks certificates, so those choices stay. It only refreshes an existing
+# /etc/ssl: a root that is still being put together (an image, install-test.sh)
+# may not have its /etc yet, and must not get one from here. certctl is the
+# running system's, pointed at the root with -D (pkg -r: the new boot
+# environment, or a cross-arch image).
+COMPATMETA=$(mktemp -d /tmp/compat-meta.XXXXXX)
+cat > "$COMPATMETA/pkg-post-install.lua" <<'LUA'
+-- Make /etc/ssl again from the certificates in this package.
+if pkg.stat("/etc/ssl") ~= nil then
+  local cmd = { "/usr/sbin/certctl" }
+  if pkg_rootdir ~= "/" then
+    cmd[#cmd + 1] = "-D"
+    cmd[#cmd + 1] = pkg_rootdir
+  end
+  cmd[#cmd + 1] = "rehash"
+  if pkg.exec(cmd) == nil then
+    pkg.print_msg("NextBSD-freebsd-compat: could not update the trusted certificates in /etc/ssl. To try again: certctl rehash")
+  end
+end
+LUA
+_mscripts=$COMPATMETA
 mkpkg NextBSD-freebsd-compat stage/compat "NextBSD base system" ""
+_mscripts=
 
 # --- 2. NextBSD-kernel (just the stripped kernel binary from the obj tree) ---
 mkdir -p stage/kernel/boot/kernel

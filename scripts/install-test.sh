@@ -90,6 +90,9 @@ _world=$(sed -n 's/^USERLAND_VERSION="\(.*\)"$/\1/p' "$ROOT/bin/freebsd-version"
 #    ship a sudo that cannot escalate. Check it here, at the real extraction.
 [ -u "$ROOT/usr/bin/sudo" ] || { echo "FAIL: /usr/bin/sudo is not setuid after install ($(ls -l "$ROOT/usr/bin/sudo" 2>&1))" >&2; exit 1; }
 
+# 4. A root without /etc/ssl must not get one from the base package.
+[ ! -e "$ROOT/etc/ssl" ] || { echo "FAIL: installing NextBSD-server made /etc/ssl" >&2; exit 1; }
+
 echo "OK (${ARCH}): NextBSD-server installs cleanly; launchd + all deps present; sudo is setuid"
 rm -rf "$ROOT"
 
@@ -227,6 +230,12 @@ elif [ "$($NBPKGBIN version -t "$_newver" "$_pubver")" != ">" ]; then
 elif $OPKG install -y NextBSD-everything; then
   before=$($OPKG query '%n' | sort)
   echo "before: $(echo "$before" | tr '\n' ' ')"
+  # Trusted certificates (nextbsd/nextbsd-overlays#43): an /etc/ssl from an
+  # older image, and one certificate the admin blocked.
+  mkdir -p "$ROOT/etc/ssl/certs" "$ROOT/usr/local/share/certs/untrusted"
+  echo stale > "$ROOT/etc/ssl/cert.pem"
+  _blocked=$(ls "$ROOT"/usr/share/certs/trusted/*.pem | head -1)
+  cp "$_blocked" "$ROOT/usr/local/share/certs/untrusted/"
   $PKG update -f
   $PKG upgrade -y
   after=$($PKG query '%n' | sort)
@@ -238,6 +247,13 @@ elif $OPKG install -y NextBSD-everything; then
   [ "${_owner%-[0-9]*}" = NextBSD-server ] || { echo "FAIL: after pkg upgrade $SYSVER is owned by '${_owner}', not NextBSD-server" >&2; exit 1; }
   _new=$($PKG query '%v' NextBSD-server)
   grep -q "<string>${_new##*.}</string>" "$ROOT$SYSVER" || { echo "FAIL: after pkg upgrade $SYSVER does not carry build ${_new##*.}" >&2; exit 1; }
+  _bundle=$(grep -c 'BEGIN CERTIFICATE' "$ROOT/etc/ssl/cert.pem" || true)
+  [ "$_bundle" -gt 50 ] || { echo "FAIL: pkg upgrade did not make /etc/ssl/cert.pem again (${_bundle} certificates)" >&2; exit 1; }
+  # A line of the blocked certificate's own body, which no other has.
+  _line=$(sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' "$_blocked" | sed -n 5p)
+  [ -n "$_line" ] || { echo "FAIL: can't read $_blocked" >&2; exit 1; }
+  if grep -qxF -- "$_line" "$ROOT/etc/ssl/cert.pem"; then echo "FAIL: pkg upgrade trusts ${_blocked##*/} again, which the admin blocked" >&2; exit 1; fi
+  echo "OK (${ARCH}): pkg upgrade made /etc/ssl again (${_bundle} certificates) and kept a blocked one out"
   echo "OK (${ARCH}): pkg upgrade from the published repo keeps every package, installs NextBSD-server ${_new} and keeps SystemVersion.plist"
 else
   echo "=== upgrade test skipped: could not install NextBSD-everything from ${PUBURL} ==="
