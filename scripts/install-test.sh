@@ -218,25 +218,30 @@ else
 fi
 
 # 7. Upgrade from the published repo (nextbsd/nextbsd#680): install
-#    NextBSD-everything from continuous-${ARCH} as it is now, then
+#    NextBSD-everything from ${CHANNEL}-${ARCH} as it is now, then
 #    `pkg upgrade` from this run's repo. Every package installed before must
 #    still be installed after, NextBSD-server must be installed, and
 #    SystemVersion.plist must be there, owned by NextBSD-server, with this
 #    run's build. Skipped when the published repo can't be fetched.
-PUBURL="https://github.com/nextbsd/nextbsd-pkg/releases/download/continuous-${ARCH}"
+#    CHANNEL (continuous or beta) names the published repo: a Beta run
+#    upgrades from Beta, or from Continuous while Beta has none yet.
 PUBREPOS=$(mktemp -d)
-cat > "$PUBREPOS/NextBSD.conf" <<CONF
-NextBSD: { url: "${PUBURL}", enabled: yes, signature_type: none }
-CONF
 ROOT=$(mktemp -d)
 OPKG="$NBPKGBIN -C $PWD/tool/pkg.conf -R $PUBREPOS -r $ROOT"
 PKG="$NBPKGBIN -C $PWD/tool/pkg.conf -R $REPOS -r $ROOT"
-echo "=== upgrade test: NextBSD-everything from ${PUBURL}, then pkg upgrade from this repo (${ARCH}) ==="
 _newver=$(cd "$REPO" && ls NextBSD-server-*.pkg | sed 's/^NextBSD-server-//; s/\.pkg$//')
 _pubver=
-if $OPKG update -f; then
-  _pubver=$($OPKG rquery -U '%v' NextBSD-everything 2>/dev/null || true)
-fi
+for _ch in ${CHANNEL:-continuous} continuous; do
+  PUBURL="https://github.com/nextbsd/nextbsd-pkg/releases/download/${_ch}-${ARCH}"
+  cat > "$PUBREPOS/NextBSD.conf" <<CONF
+NextBSD: { url: "${PUBURL}", enabled: yes, signature_type: none }
+CONF
+  if $OPKG update -f; then
+    _pubver=$($OPKG rquery -U '%v' NextBSD-everything 2>/dev/null || true)
+  fi
+  [ -z "$_pubver" ] || break
+done
+echo "=== upgrade test: NextBSD-everything from ${PUBURL}, then pkg upgrade from this repo (${ARCH}) ==="
 if [ -z "$_pubver" ]; then
   echo "=== upgrade test skipped: could not read NextBSD-everything from ${PUBURL} ==="
 elif [ "$($NBPKGBIN version -t "$_newver" "$_pubver")" != ">" ]; then

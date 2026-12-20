@@ -2,7 +2,10 @@ name: Build NextBSD packages
 
 # Assembles versioned pkg(8) packages from the component repos' `continuous`
 # artifacts and publishes a FLAT pkg repository to per-arch release tags
-# (continuous-amd64 / continuous-arm64). Every package carries the NextBSD ABI
+# (continuous-amd64 / continuous-arm64). Run from the beta branch, the same
+# file builds Beta (nextbsd/nextbsd#697): every component comes from its
+# repo's beta-build release, the configuration files from nextbsd-overlays'
+# beta branch, and the repository goes to beta-amd64 / beta-arm64. Every package carries the NextBSD ABI
 # NextBSD:27:<arch> (nextbsd-kernel#376), stamped by NextBSD's own pkg-static
 # from nextbsd-contrib. It runs inside a FreeBSD VM (vmactions) until NextBSD
 # has its own CI guest (E26, nextbsd/nextbsd#587); the Linux runner does the
@@ -44,6 +47,13 @@ on:
 permissions:
   contents: write
 
+# The channel this run builds: Beta on the beta branch (and pull requests
+# into it), Continuous everywhere else.
+env:
+  CHANNEL: ${{ (github.base_ref || github.ref_name) == 'beta' && 'beta' || 'continuous' }}
+  BUILD_RELEASE: ${{ (github.base_ref || github.ref_name) == 'beta' && 'beta-build' || 'continuous' }}
+  OVERLAYS_REF: ${{ (github.base_ref || github.ref_name) == 'beta' && 'beta' || 'main' }}
+
 jobs:
   package:
     name: package (${{ matrix.arch }})
@@ -61,22 +71,22 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p art
-          gh release download continuous -R nextbsd/nextbsd-freebsd-compat \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-freebsd-compat \
             --pattern "nextbsd-base-${ARCH}.tar.gz" --dir art --clobber
-          gh release download continuous -R nextbsd/nextbsd-kernel \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
             --pattern "nextbsd-kernel-${ARCH}.tar.gz" --dir art --clobber
           # The kernel's version (kern.osrelease, e.g. 27.0.0): the first
           # part of every package's version, 27.0.0.<run_number>
           # (nextbsd/nextbsd#536).
-          gh release download continuous -R nextbsd/nextbsd-kernel \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
             --pattern KERNEL-VERSION --dir art --clobber
           # arm64: the Raspberry Pi 5 family kernel as an ELF, which loader.efi
           # boots from /boot/kernel.RPI5/kernel (#53, nextbsd/nextbsd#687).
           if [ "$ARCH" = arm64 ]; then
-            gh release download continuous -R nextbsd/nextbsd-kernel \
+            gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
               --pattern rpi5-kernel-arm64.elf --dir art --clobber
           fi
-          gh release download continuous -R nextbsd/nextbsd-userland \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-userland \
             --pattern "nextbsd-userland-${ARCH}.tar.gz" --dir art --clobber
           # The rest are one artifact per repo, nextbsd-<repo>-<arch>.tar.gz,
           # each packaged as NextBSD-<repo> by build.sh's repkg. Adding a repo
@@ -94,19 +104,19 @@ jobs:
           for r in contrib \
                    displayserver-support xlibs mesa xlibre \
                    gnustep-support printing-support toolchain; do
-            gh release download continuous -R "nextbsd/nextbsd-$r" \
+            gh release download "$BUILD_RELEASE" -R "nextbsd/nextbsd-$r" \
               --pattern "nextbsd-$r-${ARCH}.tar.gz" --dir art --clobber
           done
           # nextbsd-mesa publishes a second artifact, Mesa's X parts (GLX, the
           # x11 EGL vendor, libglvnd's libGL/libGLX; nextbsd-mesa#10), packaged
           # as NextBSD-mesa-x11.
-          gh release download continuous -R nextbsd/nextbsd-mesa \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-mesa \
             --pattern "nextbsd-mesa-x11-${ARCH}.tar.gz" --dir art --clobber
           # The GNUstep core (nextbsd/nextbsd#674), packaged as
           # NextBSD-gnustep. Only the staged install: nextbsd-gnustep's
           # SDK artifact (nextbsd-gnustep-sdk-<arch>) is for cross-compiling
           # and is not packaged, and the exact pattern leaves it out.
-          gh release download continuous -R nextbsd/nextbsd-gnustep \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-gnustep \
             --pattern "nextbsd-gnustep-${ARCH}.tar.gz" --dir art --clobber
           # The desktop (nextbsd/nextbsd#675), packaged as NextBSD-desktop-apps
           # under the NextBSD-desktop meta-package (#676). Required: a repo
@@ -114,30 +124,30 @@ jobs:
           # at the same moment replaces the tarball, so a miss is retried for
           # a few minutes before the build fails.
           for try in 1 2 3 4 5 6; do
-            if gh release download continuous -R nextbsd/nextbsd-desktop \
+            if gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-desktop \
                  --pattern "nextbsd-desktop-${ARCH}.tar.gz" --dir art --clobber; then
               break
             fi
             if [ "$try" = 6 ]; then
-              echo "::error::nextbsd-desktop has no nextbsd-desktop-${ARCH}.tar.gz on continuous"
+              echo "::error::nextbsd-desktop has no nextbsd-desktop-${ARCH}.tar.gz on $BUILD_RELEASE"
               exit 1
             fi
             echo "nextbsd-desktop-${ARCH}.tar.gz not there (try $try); retrying in 30 seconds"
             sleep 30
           done
           # The configuration files (nextbsd/nextbsd-overlays#43), packaged as
-          # NextBSD-overlays.
-          gh api repos/nextbsd/nextbsd-overlays/tarball/main > art/nextbsd-overlays.tar.gz
+          # NextBSD-overlays: main for Continuous, beta for Beta.
+          gh api "repos/nextbsd/nextbsd-overlays/tarball/$OVERLAYS_REF" > art/nextbsd-overlays.tar.gz
           # NextBSD's own pkg (pkg#19), built by nextbsd-contrib in its own
           # artifact: packaged as `pkg` for this arch, and the amd64 build's
           # pkg-static (in art/tool/) is what build.sh and install-test.sh
           # run on the amd64 VM for pkg create, pkg repo and the test
           # install, whichever arch is being packaged. Only NextBSD's pkg
           # knows the NextBSD ABI.
-          gh release download continuous -R nextbsd/nextbsd-contrib \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-contrib \
             --pattern "nextbsd-contrib-pkg-${ARCH}.tar.gz" --dir art --clobber
           mkdir -p art/tool
-          gh release download continuous -R nextbsd/nextbsd-contrib \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-contrib \
             --pattern "nextbsd-contrib-pkg-amd64.tar.gz" --dir art/tool --clobber
           # Graphics kexts are per-arch: BOTH arches ship a stack (amd64 the
           # drm core + Intel/AMD/Radeon/Bochs/VBox, arm64 the drm core + the
@@ -145,25 +155,25 @@ jobs:
           # suffix (nextbsd-kernel-extensions-graphics#36). The repo was
           # nextbsd-kernel-extensions (nextbsd/nextbsd#551). Every asset must be
           # there: a missing one fails the run (nextbsd/nextbsd#552).
-          gh release download continuous -R nextbsd/nextbsd-kernel-extensions-graphics \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel-extensions-graphics \
             --pattern "graphics-kexts-${ARCH}.tar.gz" --dir art --clobber
           # The kexts nextbsd-kernel-extensions builds (asset
           # freebsd-kexts-<arch>, nextbsd/nextbsd#554) come per arch and are
           # packaged as NextBSD-kernel-extensions (pkg#24). Like NVIDIA, they land in their
           # own directory, out of the graphics glob.
-          gh release download continuous -R nextbsd/nextbsd-kernel-extensions \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel-extensions \
             --pattern "freebsd-kexts-${ARCH}.tar.gz" --dir art/freebsd --clobber
           if [ "$ARCH" = amd64 ]; then
             # NVIDIA comes from its own repo (E21 D3, nextbsd/nextbsd#547) and is
             # packaged on its own as NextBSD-kernel-extensions-nvidia (pkg#22).
             # It lands in art/nvidia/, out of build.sh's art/*kext*.tar.gz glob,
             # so it isn't also packaged into NextBSD-kernel-extensions-graphics.
-            gh release download continuous -R nextbsd/nextbsd-kernel-extensions-nvidia \
+            gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel-extensions-nvidia \
               --pattern 'nvidia-kexts-amd64.tar.gz' --dir art/nvidia --clobber
             # The Intel SOF audio kext (E39, nextbsd/nextbsd#643) is
             # NextBSD-kernel-extensions-audio. art/audio/ keeps it out of the
             # graphics glob too.
-            gh release download continuous -R nextbsd/nextbsd-kernel-extensions-audio \
+            gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel-extensions-audio \
               --pattern 'audio-kexts-amd64.tar.gz' --dir art/audio --clobber
           fi
           ls -lh art/
@@ -189,23 +199,25 @@ jobs:
             # version 27.0.0.<build> and SystemVersion.plist's
             # ProductBuildVersion (nextbsd/nextbsd#536).
             ARCH=${{ matrix.arch }} NBBUILD=${{ github.run_number }} sh scripts/build.sh
-            ARCH=${{ matrix.arch }} sh scripts/install-test.sh
+            ARCH=${{ matrix.arch }} CHANNEL=${{ env.CHANNEL }} sh scripts/install-test.sh
             # copyback rsyncs the whole work dir back to the runner, and only
             # out/repo is needed (publish). The staged trees and artifacts are
             # ~2.5 GB with the display and E24 packages, and that transfer has
             # been dropping mid-way; leave only out/repo to copy back.
             rm -rf stage tool art
 
-      - name: Publish flat repo to continuous-${{ matrix.arch }}
-        if: github.event_name != 'pull_request'
+      # Only a hand run from main (Continuous) or beta (Beta) publishes.
+      - name: Publish flat repo to ${{ env.CHANNEL }}-${{ matrix.arch }}
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: continuous-${{ matrix.arch }}
+          TAG: ${{ env.CHANNEL }}-${{ matrix.arch }}
+          TITLE: ${{ env.CHANNEL == 'beta' && 'Beta' || 'rolling' }}
         run: |
           R=nextbsd/nextbsd-pkg
           gh release view "$TAG" -R "$R" >/dev/null 2>&1 \
             || gh release create "$TAG" -R "$R" \
-                 --prerelease --title "NextBSD packages — ${{ matrix.arch }} (rolling)" \
+                 --prerelease --title "NextBSD packages — ${{ matrix.arch }} ($TITLE)" \
                  --notes "Flat pkg(8) repository. Configure pkg with a NextBSD.conf pointing at this tag's download URL."
           # Safe publish order so a concurrent `pkg update` never sees a broken repo,
           # and so stale timestamp-versioned .pkg files don't accumulate on the release:
@@ -240,7 +252,7 @@ jobs:
   verify:
     name: verify (${{ matrix.arch }})
     needs: package
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -256,7 +268,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p art/tool
-          gh release download continuous -R nextbsd/nextbsd-contrib \
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-contrib \
             --pattern "nextbsd-contrib-pkg-amd64.tar.gz" --dir art/tool --clobber
       - name: pkg update + resolve NextBSD-server (VM)
         uses: vmactions/freebsd-vm@v1
@@ -267,4 +279,4 @@ jobs:
           usesh: true
           prepare: pkg bootstrap -y || true
           run: |
-            ARCH=${{ matrix.arch }} sh scripts/verify.sh
+            ARCH=${{ matrix.arch }} CHANNEL=${{ env.CHANNEL }} sh scripts/verify.sh

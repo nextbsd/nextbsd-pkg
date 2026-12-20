@@ -16,7 +16,8 @@ set -eux
 ARCH="${ARCH:-amd64}"
 # pkg's ABI uses 'aarch64' for 64-bit ARM; the release tag / artifacts use 'arm64'.
 case "$ARCH" in arm64) ABIARCH=aarch64 ;; *) ABIARCH="$ARCH" ;; esac
-BASE="https://github.com/nextbsd/nextbsd-pkg/releases/download/continuous-${ARCH}"
+# CHANNEL is continuous or beta: the release this run published.
+BASE="https://github.com/nextbsd/nextbsd-pkg/releases/download/${CHANNEL:-continuous}-${ARCH}"
 # Same values as build.sh stamps (nextbsd-kernel#376).
 NBOSVERSION=2700000
 
