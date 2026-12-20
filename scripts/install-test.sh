@@ -65,7 +65,7 @@ echo "=== assert the install is COMPLETE (no package silently dropped) ==="
 # 2. The general form: every NextBSD-server dependency must actually be
 #    registered. The failure mode was a green install that excluded a package;
 #    exit code alone would not catch it, `pkg info -e` per dep does.
-deps="NextBSD-freebsd-compat NextBSD-bootloader NextBSD-kernel NextBSD-userland NextBSD-contrib NextBSD-kernel-extensions pkg"
+deps="NextBSD-freebsd-compat NextBSD-overlays NextBSD-bootloader NextBSD-kernel NextBSD-userland NextBSD-contrib NextBSD-kernel-extensions pkg"
 if ls "$REPO"/NextBSD-kernel-extensions-graphics-*.pkg >/dev/null 2>&1; then
   deps="$deps NextBSD-kernel-extensions-graphics"
 fi
@@ -92,6 +92,22 @@ _world=$(sed -n 's/^USERLAND_VERSION="\(.*\)"$/\1/p' "$ROOT/bin/freebsd-version"
 
 # 4. A root without /etc/ssl must not get one from the base package.
 [ ! -e "$ROOT/etc/ssl" ] || { echo "FAIL: installing NextBSD-server made /etc/ssl" >&2; exit 1; }
+
+# 5. NextBSD-overlays (nextbsd/nextbsd-overlays#43) owns the system's files,
+#    seeds the editable ones without owning them, and leaves out the
+#    computer's own data.
+for f in /boot/loader.conf.d/nextbsd.conf /private/etc/fonts/fonts.conf /private/etc/pkg.conf; do
+  _owner=$($PKG which -q "$f" || true)
+  [ "${_owner%-[0-9]*}" = NextBSD-overlays ] || { echo "FAIL: $f is owned by '${_owner}', not NextBSD-overlays" >&2; exit 1; }
+done
+for f in /private/etc/sudoers /private/etc/ssh/sshd_config /private/etc/sysctl.conf /private/etc/pam.d/loginwindow; do
+  [ -s "$ROOT$f" ] || { echo "FAIL: NextBSD-overlays did not add $f" >&2; exit 1; }
+  ! $PKG which -q "$f" || { echo "FAIL: a package owns $f, so an update would replace it" >&2; exit 1; }
+done
+[ "$(stat -f %Lp "$ROOT/private/etc/sudoers")" = 440 ] || { echo "FAIL: /etc/sudoers is not mode 0440" >&2; exit 1; }
+for f in /private/etc/master.passwd /private/etc/group /private/etc/hosts /private/etc/fstab /private/etc/pkg/NextBSD.conf; do
+  [ ! -e "$ROOT$f" ] || { echo "FAIL: a package installed $f, the computer's own data" >&2; exit 1; }
+done
 
 echo "OK (${ARCH}): NextBSD-server installs cleanly; launchd + all deps present; sudo is setuid"
 rm -rf "$ROOT"
@@ -170,10 +186,10 @@ if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
     $PKG info -e "$p" || { echo "FAIL: pkg install NextBSD-desktop did not install $p (or removed it)" >&2; exit 1; }
   done
   echo "OK (${ARCH}): pkg install NextBSD-desktop installs NextBSD-server, NextBSD-gnustep, NextBSD-toolchain and the desktop apps"
-  # NextBSD-desktop-apps' post-install: loginwindow's PAM service, and the
+  # NextBSD-desktop-apps' post-install: the
   # graphical login enabled in launchd's overrides; its config files.
   OVR="$ROOT/var/db/launchd.db/com.apple.launchd/overrides.plist"
-  for f in /etc/pam.d/loginwindow /System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist \
+  for f in /private/etc/pam.d/loginwindow /System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist \
            /System/Library/LaunchDaemons/org.nextbsd.WindowServer.plist \
            /var/db/launchd.db/com.apple.launchd/overrides.plist; do
     [ -e "$ROOT$f" ] || { echo "FAIL: no $f after pkg install NextBSD-desktop" >&2; exit 1; }
@@ -186,7 +202,7 @@ if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
     echo "FAIL: NextBSD-desktop-apps owns files in /etc (they are nextbsd-overlays'):" >&2
     $PKG query '%Fp' NextBSD-desktop-apps | grep '^/etc/' >&2; exit 1
   fi
-  echo "OK (${ARCH}): NextBSD-desktop-apps installed /etc/pam.d/loginwindow (not package-owned) and enabled WindowServer and loginwindow at boot"
+  echo "OK (${ARCH}): NextBSD-desktop-apps enabled WindowServer and loginwindow at boot"
   # Its pre-deinstall takes the overrides out again (vital, hence -f);
   # /etc/pam.d/loginwindow stays, it is the admin's.
   $PKG delete -fy NextBSD-desktop NextBSD-desktop-apps
@@ -195,7 +211,7 @@ if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
   done
   [ ! -e "$ROOT/System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist" ] \
     || { echo "FAIL: the loginwindow LaunchDaemon is still there after pkg delete" >&2; exit 1; }
-  [ -e "$ROOT/etc/pam.d/loginwindow" ] || { echo "FAIL: pkg delete removed /etc/pam.d/loginwindow" >&2; exit 1; }
+  [ -e "$ROOT/private/etc/pam.d/loginwindow" ] || { echo "FAIL: pkg delete removed /etc/pam.d/loginwindow" >&2; exit 1; }
   echo "OK (${ARCH}): pkg delete NextBSD-desktop-apps disables the graphical login and leaves /etc alone"
 else
   echo "=== no NextBSD-desktop in this repo (nextbsd-desktop has not published); not tested ==="
@@ -236,6 +252,16 @@ elif $OPKG install -y NextBSD-everything; then
   echo stale > "$ROOT/etc/ssl/cert.pem"
   _blocked=$(ls "$ROOT"/usr/share/certs/trusted/*.pem | head -1)
   cp "$_blocked" "$ROOT/usr/local/share/certs/untrusted/"
+  # Configuration files (nextbsd/nextbsd-overlays#43), as an older image left
+  # them: none owned by a package, some edited, one missing.
+  _e="$ROOT/private/etc"
+  mkdir -p "$_e/ssh" "$_e/pam.d" "$_e/pkg" "$_e/fonts" "$ROOT/boot/loader.conf.d"
+  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab pkg/NextBSD.conf sysctl.conf; do
+    echo "# mine: $f" > "$_e/$f"
+  done
+  rm -f "$_e/login.conf"
+  echo "# old" > "$ROOT/boot/loader.conf.d/nextbsd.conf"
+  echo "# old" > "$_e/fonts/fonts.conf"
   $PKG update -f
   $PKG upgrade -y
   after=$($PKG query '%n' | sort)
@@ -247,6 +273,13 @@ elif $OPKG install -y NextBSD-everything; then
   [ "${_owner%-[0-9]*}" = NextBSD-server ] || { echo "FAIL: after pkg upgrade $SYSVER is owned by '${_owner}', not NextBSD-server" >&2; exit 1; }
   _new=$($PKG query '%v' NextBSD-server)
   grep -q "<string>${_new##*.}</string>" "$ROOT$SYSVER" || { echo "FAIL: after pkg upgrade $SYSVER does not carry build ${_new##*.}" >&2; exit 1; }
+  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab pkg/NextBSD.conf sysctl.conf; do
+    [ "$(cat "$_e/$f")" = "# mine: $f" ] || { echo "FAIL: pkg upgrade changed /etc/$f" >&2; exit 1; }
+  done
+  [ -s "$_e/login.conf" ] || { echo "FAIL: pkg upgrade did not add the missing /etc/login.conf" >&2; exit 1; }
+  grep -q '^autoboot_delay=' "$ROOT/boot/loader.conf.d/nextbsd.conf" || { echo "FAIL: pkg upgrade did not replace nextbsd.conf" >&2; exit 1; }
+  grep -q '<fontconfig>' "$_e/fonts/fonts.conf" || { echo "FAIL: pkg upgrade did not replace fonts.conf" >&2; exit 1; }
+  echo "OK (${ARCH}): pkg upgrade replaced the system's configuration files, kept the person's and added a missing one"
   _bundle=$(grep -c 'BEGIN CERTIFICATE' "$ROOT/etc/ssl/cert.pem" || true)
   [ "$_bundle" -gt 50 ] || { echo "FAIL: pkg upgrade did not make /etc/ssl/cert.pem again (${_bundle} certificates)" >&2; exit 1; }
   # A line of the blocked certificate's own body, which no other has.

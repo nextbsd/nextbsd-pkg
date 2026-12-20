@@ -122,6 +122,7 @@ pkg upgrade                    # rolling: picks up each new snapshot
 | `NextBSD-freebsd-compat` | ✓ | ✓ | nextbsd-freebsd-compat (base: libc, PAM, commands) | — | ✓ |
 | `NextBSD-bootloader` | ✓ | ✓ | nextbsd-freebsd-compat's base artifact, its `/boot` (loader, `loader.efi`, Lua, `defaults/loader.conf`, images, fonts; boot blocks on amd64) | — | ✓ |
 | `NextBSD-bootloader-gershwin` | ✓ | ✓ | written by `build.sh`: only `/boot/loader.conf.d/bootsplash.conf`, `bootsplash_style="grey"` (the Gershwin grey boot splash; without it the splash is black). The only file that may set `bootsplash_style` | bootloader | — |
+| `NextBSD-overlays` | ✓ | ✓ | nextbsd-overlays (the system's own configuration files: boot settings, fonts, `pkg.conf`, system tables; copies of the editable ones in `/usr/share/nextbsd/defaults`). Post-install: adds an editable file where it's missing | compat | ✓ |
 | `NextBSD-kernel` | ✓ | ✓ | nextbsd-kernel (kernel binary; on arm64 also the Raspberry Pi 5 kernel, `/boot/kernel.RPI5/kernel`) | — | ✓ |
 | `NextBSD-kernel-extensions` | ✓ | ✓ | nextbsd-kernel-extensions (kexts built from FreeBSD's driver sources, 90 on amd64 and 101 on arm64: NICs such as IntelEM and RealtekRE, Wi-Fi (the Wlan family, IntelIwlwifi with its firmware on amd64), USB and HID drivers, storage controllers, the Bluetooth stack and AutoFS; each loads when its hardware appears or when its software asks) | kernel | ✓ |
 | `NextBSD-kernel-extensions-graphics` | ✓ | ✓ | nextbsd-kernel-extensions-graphics (drm graphics kexts per arch) | kernel | ✓ |
@@ -138,9 +139,9 @@ pkg upgrade                    # rolling: picks up each new snapshot
 | `NextBSD-printing-support` | ✓ | ✓ | nextbsd-printing-support (Apple's CUPS; GnuTLS from gnustep-support) | compat, userland, gnustep-support | — |
 | `NextBSD-toolchain` | ✓ | ✓ | nextbsd-toolchain (on-machine clang/lld 19.1.7, gmake, pkgconf, Apple's Git, CMake, GNU m4/autoconf/automake/libtool and their private Perl) | compat, userland | — |
 | `NextBSD-gnustep` | ✓ | ✓ | nextbsd-gnustep's build, `nextbsd-gnustep-<arch>` (the GNUstep core from NextBSD's forks: tools-make, libobjc2, libs-base, libs-corebase, libs-gui, libs-back, libs-av; all in `/System/Library`: Libraries, Headers, Frameworks, Makefiles, Tools, Bundles, `Preferences/GNUstep.conf`). Not its SDK artifact | compat, userland, displayserver-support, xlibs, gnustep-support, printing-support, mesa-x11 | — |
-| `NextBSD-desktop-apps` | ✓ | ✓ | nextbsd-desktop's build, `nextbsd-desktop-<arch>` (WindowServer, loginwindow, Workspace, the Dock in `/System/Library/CoreServices`; Terminal, Software, Update, Installer, XLibre in `/System/Applications`, the settings apps in its `Preferences` folder; InnerSpace, the theme, the GNUstep `GlobalDefaults`; libWindowServerClient and the WindowServer tools in `/usr`), minus its `/etc`; plus loginwindow's LaunchDaemon in `/System/Library/LaunchDaemons`. Post-install: `/etc/pam.d/loginwindow` if missing, and the graphical login enabled at boot ([below](#the-desktop-package)). **Built only once nextbsd-desktop publishes** | compat, userland, displayserver-support, xlibs, mesa, mesa-x11, xlibre, gnustep-support, printing-support, gnustep | — |
+| `NextBSD-desktop-apps` | ✓ | ✓ | nextbsd-desktop's build, `nextbsd-desktop-<arch>` (WindowServer, loginwindow, Workspace, the Dock in `/System/Library/CoreServices`; Terminal, Software, Update, Installer, XLibre in `/System/Applications`, the settings apps in its `Preferences` folder; InnerSpace, the theme, the GNUstep `GlobalDefaults`; libWindowServerClient and the WindowServer tools in `/usr`), minus its `/etc`; plus loginwindow's LaunchDaemon in `/System/Library/LaunchDaemons`. Post-install: the graphical login enabled at boot ([below](#the-desktop-package)). **Built only once nextbsd-desktop publishes** | compat, userland, displayserver-support, xlibs, mesa, mesa-x11, xlibre, gnustep-support, printing-support, gnustep | — |
 | `pkg` | ✓ | ✓ | nextbsd-contrib's pkg artifact (NextBSD's pkg(8) 2.8.4; version from its `pkg.pc`) | compat | ✓ |
-| `NextBSD-server` (meta) | ✓ | ✓ | `SystemVersion.plist`, written by `build.sh`; the os-release post-install script | base, bootloader, kernel, userland, contrib, kernel-extensions-graphics, kernel-extensions (and -nvidia on amd64) and pkg | |
+| `NextBSD-server` (meta) | ✓ | ✓ | `SystemVersion.plist`, written by `build.sh`; the os-release post-install script | base, overlays, bootloader, kernel, userland, contrib, kernel-extensions-graphics, kernel-extensions (and -nvidia on amd64) and pkg | |
 | `NextBSD-everything` (transitional) | ✓ | ✓ | nothing: an empty package, not vital ([below](#nextbsd-everything-becomes-nextbsd-server)) | server | |
 | `NextBSD-desktop` (meta) | ✓ | ✓ | nothing. **Built only once nextbsd-desktop publishes** | server, gnustep, desktop-apps, toolchain | |
 
@@ -187,10 +188,16 @@ package, so they work whenever `NextBSD-mesa` or `NextBSD-xlibre` is installed l
 nextbsd-gershwin-support is deliberately **not** packaged (maintainer, 2026-10-25), and
 no package depends on it.
 
-**`/etc` belongs to nextbsd-overlays, not these packages** (decision on
-[#25](https://github.com/nextbsd/nextbsd-pkg/issues/25)): `/etc/fonts`, `/etc/xkb`,
-`/etc/libinput`, CUPS's config, PAM stack and accounts, the `/usr/X11/lib` entry in
-`/etc/ld-elf.so.conf` and `/usr/X11/bin` in `PATH`. No package ships `/usr/local` or an
+**Configuration files come from nextbsd-overlays**
+([nextbsd-overlays#43](https://github.com/nextbsd/nextbsd-overlays/issues/43)), and no
+other package ships any in `/etc`. The system's own files are always replaced by updates:
+`NextBSD-overlays` owns the ones on that repository's `system-files` list, such as
+`/boot/loader.conf.d/nextbsd.conf` and `/etc/fonts`. Everything else is only added if it's
+missing: its post-install script copies PAM, SSH, `sudoers` and so on from
+`/usr/share/nextbsd/defaults` where there is none. Accounts, `hosts`, `fstab` and the
+package channel (`machine-files`) are in no package; the image build puts them down.
+`NextBSD-freebsd-compat`'s post-install script runs `certctl rehash`, so `/etc/ssl` follows
+`/usr/share/certs`. No package ships `/usr/local` or an
 ldconfig drop-in, and nothing runs `ldconfig` after install: rtld's default path already
 covers `/usr/lib` and `/usr/X11/lib`. The `.pc` files stay in `/usr/libdata/pkgconfig`
 and `/usr/X11/lib/pkgconfig`; there is no system-wide `PKG_CONFIG_PATH`.
@@ -207,8 +214,8 @@ of upstream pkg 2.8.4 with the NextBSD patches described in its `NEXTBSD.md`. De
 - A package not from the NextBSD repo, or a package file without the stamp, may only
   install under `/usr/local` and `/var`.
 - Everything is under `/usr` (`/usr/sbin/pkg`, `pkg-static`, `libpkg.so.4`). The package
-  ships **no configuration**: `/private/etc/pkg.conf` and `/private/etc/pkg/NextBSD.conf`
-  come from nextbsd-overlays.
+  ships **no configuration**: `/private/etc/pkg.conf` is `NextBSD-overlays`', and
+  `/private/etc/pkg/NextBSD.conf` is put down by the image build.
 - Its version is pkg's own (`2.8.4`), not the snapshot version, so it compares correctly
   with any other repository's pkg. A rebuild at the same pkg version doesn't upgrade
   installed systems.
@@ -312,16 +319,13 @@ then clears the automatic flag on a machine that came through it.
 ### The desktop package
 
 [nextbsd#676](https://github.com/nextbsd/nextbsd/issues/676). `NextBSD-desktop-apps` repackages
-nextbsd-desktop's build, with three additions so that `pkg install NextBSD-desktop` and a
+nextbsd-desktop's build, with a few additions so that `pkg install NextBSD-desktop` and a
 reboot come up in the graphical login:
 
 - **Dependencies** are the build's ELF `NEEDED` entries, including `NextBSD-xlibre` for
   `libepoxy.so.0` (XLibre.app's Xnextbsd), which no other package provides.
-- **`/etc/pam.d/loginwindow`.** `/etc` belongs to nextbsd-overlays, so no package owns the
-  file. Its one source is nextbsd-overlays' `rootfs/private/etc/pam.d/loginwindow`, which new
-  images get; the workflow downloads it and `build.sh` embeds its text in the package's Lua
-  post-install script, which writes the file only where it is missing (seed.sh's rule). An
-  existing file is never replaced, and `pkg delete` leaves it.
+- **`/etc/pam.d/loginwindow`** comes from `NextBSD-overlays`, which adds it where it's
+  missing. The artifact's `/etc` is never packaged.
 - **Booting into the desktop**, as pkgdemon/nextbsd-gnustep's `enable-loginwindow.sh` does it.
   loginwindow's LaunchDaemon plist ships inside loginwindow.app; `build.sh` also puts it into
   `/System/Library/LaunchDaemons` as a package file (its presence is what makes getty leave
