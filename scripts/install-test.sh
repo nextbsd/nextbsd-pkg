@@ -108,6 +108,16 @@ done
 for f in /private/etc/master.passwd /private/etc/group /private/etc/hosts /private/etc/fstab /private/etc/pkg/NextBSD.conf; do
   [ ! -e "$ROOT$f" ] || { echo "FAIL: a package installed $f, the computer's own data" >&2; exit 1; }
 done
+# The channels (nextbsd/nextbsd#799): one repository config per channel,
+# owned by NextBSD-overlays so updates replace them, each pointing at its own
+# channel's release. NextBSD.conf, the link to one of them, is the
+# computer's own (checked just above).
+for c in continuous beta release; do
+  f=/private/etc/pkg/channels/$c.conf
+  _owner=$($PKG which -q "$f" || true)
+  [ "${_owner%-[0-9]*}" = NextBSD-overlays ] || { echo "FAIL: $f is owned by '${_owner}', not NextBSD-overlays" >&2; exit 1; }
+  grep -qF "releases/download/$c-\${MACHINE}\"" "$ROOT$f" || { echo "FAIL: $f does not point at $c-\${MACHINE}" >&2; exit 1; }
+done
 
 echo "OK (${ARCH}): NextBSD-server installs cleanly; launchd + all deps present; sudo is setuid"
 rm -rf "$ROOT"
@@ -261,9 +271,22 @@ elif $OPKG install -y NextBSD-everything; then
   # them: none owned by a package, some edited, one missing.
   _e="$ROOT/private/etc"
   mkdir -p "$_e/ssh" "$_e/pam.d" "$_e/pkg" "$_e/fonts" "$ROOT/boot/loader.conf.d"
-  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab pkg/NextBSD.conf sysctl.conf; do
+  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab sysctl.conf; do
     echo "# mine: $f" > "$_e/$f"
   done
+  # NextBSD.conf exactly as images before the channels shipped it, which the
+  # upgrade must turn into the link to channels/continuous.conf
+  # (nextbsd/nextbsd#799), and the NextBSD.channel file it then removes.
+  cat > "$_e/pkg/NextBSD.conf" <<'OLDCONF'
+# The NextBSD package repository.
+NextBSD: {
+  url: "https://github.com/nextbsd/nextbsd-pkg/releases/download/continuous-${MACHINE}",
+  enabled: yes,
+  signature_type: none,
+  priority: 100
+}
+OLDCONF
+  echo continuous > "$_e/pkg/NextBSD.channel"
   rm -f "$_e/login.conf"
   echo "# old" > "$ROOT/boot/loader.conf.d/nextbsd.conf"
   echo "# old" > "$_e/fonts/fonts.conf"
@@ -278,9 +301,13 @@ elif $OPKG install -y NextBSD-everything; then
   [ "${_owner%-[0-9]*}" = NextBSD-server ] || { echo "FAIL: after pkg upgrade $SYSVER is owned by '${_owner}', not NextBSD-server" >&2; exit 1; }
   _new=$($PKG query '%v' NextBSD-server)
   grep -q "<string>${_new##*.}</string>" "$ROOT$SYSVER" || { echo "FAIL: after pkg upgrade $SYSVER does not carry build ${_new##*.}" >&2; exit 1; }
-  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab pkg/NextBSD.conf sysctl.conf; do
+  for f in ssh/sshd_config sudoers zshrc pam.d/sshd master.passwd group hosts fstab sysctl.conf; do
     [ "$(cat "$_e/$f")" = "# mine: $f" ] || { echo "FAIL: pkg upgrade changed /etc/$f" >&2; exit 1; }
   done
+  [ -L "$_e/pkg/NextBSD.conf" ] && [ "$(readlink "$_e/pkg/NextBSD.conf")" = channels/continuous.conf ] \
+    || { echo "FAIL: pkg upgrade did not make the shipped /etc/pkg/NextBSD.conf the link to channels/continuous.conf" >&2; exit 1; }
+  [ ! -e "$_e/pkg/NextBSD.channel" ] || { echo "FAIL: pkg upgrade left /etc/pkg/NextBSD.channel" >&2; exit 1; }
+  echo "OK (${ARCH}): pkg upgrade made the shipped NextBSD.conf the link to channels/continuous.conf"
   [ -s "$_e/login.conf" ] || { echo "FAIL: pkg upgrade did not add the missing /etc/login.conf" >&2; exit 1; }
   grep -q '^autoboot_delay=' "$ROOT/boot/loader.conf.d/nextbsd.conf" || { echo "FAIL: pkg upgrade did not replace nextbsd.conf" >&2; exit 1; }
   grep -q '<fontconfig>' "$_e/fonts/fonts.conf" || { echo "FAIL: pkg upgrade did not replace fonts.conf" >&2; exit 1; }
