@@ -336,6 +336,34 @@ for _, f in ipairs(FILES) do
     end
   end
 end
+
+-- The channel (nextbsd/nextbsd#799): NextBSD.conf used to be a file of its
+-- own; now it is a link to a channel's file. One still as NextBSD shipped it
+-- becomes the link, once. An edited one, or any link, is the person's.
+local CONF = "/private/etc/pkg/NextBSD.conf"
+local st = pkg.stat(CONF)
+if st ~= nil and st.type == "reg" and
+    pkg.stat("/private/etc/pkg/channels/continuous.conf") ~= nil then
+  local f = io.open(CONF, "r")
+  local text = f and f:read("*a") or ""
+  if f then f:close() end
+  local body = text:gsub("[^\n]*\n", function(l)
+    if l:match("^%s*#") or l:match("^%s*$") then return "" end
+  end)
+  local url = "https://github.com/nextbsd/nextbsd-pkg/releases/download/continuous-${MACHINE}"
+  if body == 'NextBSD: {\n  url: "' .. url .. '",\n  enabled: yes,\n  signature_type: none,\n  priority: 100\n}\n' then
+    if os.rename(CONF, CONF .. ".old") then
+      if pkg.symlink("channels/continuous.conf", CONF) == -1 or pkg.stat(CONF) == nil then
+        os.remove(CONF)
+        os.rename(CONF .. ".old", CONF)
+        pkg.print_msg("NextBSD-overlays: could not make /etc/pkg/NextBSD.conf a link; left as it was")
+      else
+        os.remove(CONF .. ".old")
+        os.remove("/private/etc/pkg/NextBSD.channel")
+      end
+    end
+  end
+end
 LUA
 } > "$OVMETA/pkg-post-install.lua"
 _mscripts=$OVMETA
