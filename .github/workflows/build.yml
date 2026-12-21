@@ -222,10 +222,10 @@ jobs:
       - name: Build packages + flat repo, then install-test (VM)
         uses: vmactions/freebsd-vm@v1
         with:
-          # 15.1: NextBSD's pkg-static is built against the releng/15.1 base,
+          # 15.2: NextBSD's pkg-static is built against the releng/15.2 base,
           # so it runs on this release (a static binary needs a kernel at
           # least as new as its libc). The VM's own pkg is not used.
-          release: "15.1"
+          release: "15.2"
           usesh: true
           copyback: true
           prepare: pkg bootstrap -y || true
@@ -314,9 +314,9 @@ jobs:
       - name: pkg update + resolve NextBSD-server (VM)
         uses: vmactions/freebsd-vm@v1
         with:
-          # 15.1, as for the package job: NextBSD's pkg-static is built
-          # against the releng/15.1 base.
-          release: "15.1"
+          # 15.2, as for the package job: NextBSD's pkg-static is built
+          # against the releng/15.2 base.
+          release: "15.2"
           usesh: true
           prepare: pkg bootstrap -y || true
           run: |
