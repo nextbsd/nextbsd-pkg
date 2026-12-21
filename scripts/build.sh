@@ -17,12 +17,19 @@ set -eux
 ARCH="${ARCH:-amd64}"
 # pkg's ABI uses 'aarch64' for 64-bit ARM, while the artifact files are named 'arm64'.
 case "$ARCH" in arm64) ABIARCH=aarch64 ;; *) ABIARCH="$ARCH" ;; esac
-# NextBSD's ABI (nextbsd-kernel#376): on NextBSD 27.0.0 (kern.osrelease) its
-# pkg computes the ABI NextBSD:27:<arch> and OSVERSION 2700000, from the
-# release rather than __FreeBSD_version. Every package and the catalogue carry
-# that ABI, and pkg create records 2700000 as the package's FreeBSD_version
-# annotation (pkg's name for the osversion). Both come from the environment
-# of each pkg create below, not from the VM.
+# NextBSD's ABI (nextbsd-kernel#376): NextBSD's pkg computes the ABI
+# NextBSD:<major>:<arch> and OSVERSION <major>*100000 + <minor>*1000 from the
+# running kern.osrelease (27.1.0 -> NextBSD:27, 2701000), rather than
+# __FreeBSD_version. Every package and the catalogue carry the ABI, and pkg
+# create records NBOSVERSION as the package's FreeBSD_version annotation
+# (pkg's name for the osversion). Both come from the environment of each pkg
+# create below, not from the VM.
+#
+# NBOSVERSION is the MAJOR's (2700000) for every 27.x release, on purpose:
+# pkg refuses a package whose osversion is above the running system's ("Newer
+# FreeBSD version for package ..."), and an update runs from the old system.
+# Stamping 2701000 would stop a 27.0 computer (Beta) from upgrading to 27.1
+# (Continuous). Checked below against the kernel's major.
 NBOSVERSION=2700000
 ABI="NextBSD:$((NBOSVERSION / 100000)):${ABIARCH}"
 # Package version (nextbsd/nextbsd#536): <release>.<build> for every NextBSD-*
@@ -30,8 +37,10 @@ ABI="NextBSD:$((NBOSVERSION / 100000)):${ABIARCH}"
 #   <release> is the kernel's KERNEL-VERSION (kern.osrelease, so it matches
 #     `uname -r`), the asset nextbsd-kernel publishes on `continuous`; the
 #     workflow downloads it into art/.
-#   <build> is the workflow's run_number (NBBUILD): it only increases, and it
-#     is short.
+#   <build> is NBBUILD, counted per version by the workflow's build-number
+#     job (git tags build/<release>.<build> in this repository): the first
+#     27.1.0 build is 27.1.0.1. Both channels share one count per version, so
+#     a build number names one build (nextbsd/nextbsd#997).
 # pkg compares versions component by component, numerically (libpkg
 # pkg_version.c, pkg_version_cmp), so 27.0.0.<build> sorts above the
 # 0.0.0.<timestamp> versions published before it and systems upgrade normally.
@@ -41,9 +50,15 @@ ABI="NextBSD:$((NBOSVERSION / 100000)):${ABIARCH}"
 NBRELEASE=$(tr -d '[:space:]' < art/KERNEL-VERSION)
 echo "$NBRELEASE" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' \
   || { echo "ERROR: KERNEL-VERSION '$NBRELEASE' is not <major>.<minor>.<patch>" >&2; exit 1; }
+[ "${NBRELEASE%%.*}" = "$((NBOSVERSION / 100000))" ] \
+  || { echo "ERROR: kernel ${NBRELEASE} is not NextBSD $((NBOSVERSION / 100000)); a new major needs NBOSVERSION and the pkg ABI planned first" >&2; exit 1; }
+# NBVERSION, when set (the workflow's build-number job), is the version the
+# build number was counted for; the kernel must not have moved since.
+[ -z "${NBVERSION:-}" ] || [ "$NBVERSION" = "$NBRELEASE" ] \
+  || { echo "ERROR: the build number was counted for ${NBVERSION}, but KERNEL-VERSION is now ${NBRELEASE}; run the build again" >&2; exit 1; }
 NBBUILD="${NBBUILD:-}"
 echo "$NBBUILD" | grep -Eqx '[1-9][0-9]*' \
-  || { echo "ERROR: NBBUILD '$NBBUILD' must be the workflow's run_number" >&2; exit 1; }
+  || { echo "ERROR: NBBUILD '$NBBUILD' must be the build number (a whole number from 1)" >&2; exit 1; }
 VER="${NBRELEASE}.${NBBUILD}"
 NBBUILDDATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 echo "NextBSD ${NBRELEASE} (${NBBUILD}): package version ${VER}, built ${NBBUILDDATE}"
@@ -194,6 +209,15 @@ case "$NBFREEBSDRELEASE" in
   *) echo "ERROR: can't read the FreeBSD release from the base's bin/freebsd-version (got '${NBFREEBSDRELEASE}')" >&2; exit 1 ;;
 esac
 echo "=== FreeBSD base release: ${NBFREEBSDRELEASE} ==="
+# The world and the kernel must be built for the same NextBSD version: the
+# world's __FreeBSD_version (nextbsd-freebsd-compat's NEXTBSD_VERSION) is
+# the kernel's version as major*100000 + minor*1000 + patch*10, as the
+# kernel's own is (nextbsd-kernel ci/prepare-src.sh).
+_wver=$(sed -n 's/^#define[[:space:]]*__FreeBSD_version[[:space:]]*\([0-9]*\).*/\1/p' stage/compat/usr/include/osreldate.h | head -1)
+_kver=$(echo "$NBRELEASE" | awk -F. '{ printf "%d%02d%02d0", $1, $2, $3 }')
+[ "$_wver" = "$_kver" ] \
+  || { echo "ERROR: the world is __FreeBSD_version '${_wver}', but kernel ${NBRELEASE} is ${_kver}: build nextbsd-freebsd-compat for ${NBRELEASE} (NEXTBSD_VERSION)" >&2; exit 1; }
+echo "=== world and kernel: NextBSD ${NBRELEASE} (__FreeBSD_version ${_kver}) ==="
 # base<->userland collisions are stripped UPSTREAM in nextbsd-freebsd-compat
 # (scripts/strip-collisions.sh — self-policing: it fails the base build on any
 # base<->userland overlap not in its allowlist), so the base tarball arrives

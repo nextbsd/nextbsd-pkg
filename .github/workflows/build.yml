@@ -55,8 +55,49 @@ env:
   OVERLAYS_REF: ${{ (github.base_ref || github.ref_name) == 'beta' && 'beta' || 'main' }}
 
 jobs:
+  # The build number (nextbsd/nextbsd#997): counted per NextBSD version, so
+  # the first 27.1.0 build is 27.1.0.1. Each publishing build claims its
+  # number as a tag, build/<version>.<n>, on the commit it builds; GitHub
+  # refuses a tag that exists, so two builds can't get one number. Both
+  # channels count together (Beta and Continuous on the same version never
+  # share a number). Pull requests only preview the next number and claim
+  # nothing. A rerun of failed jobs keeps this job's number.
+  number:
+    name: build number
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.n.outputs.version }}
+      build: ${{ steps.n.outputs.build }}
+    steps:
+      - name: Count this version's builds
+        id: n
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLAIM: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta') }}
+        run: |
+          set -eu
+          gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
+            --pattern KERNEL-VERSION --output - > KERNEL-VERSION
+          VER=$(tr -d '[:space:]' < KERNEL-VERSION)
+          echo "$VER" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' \
+            || { echo "::error::KERNEL-VERSION '$VER' is not <major>.<minor>.<patch>"; exit 1; }
+          last=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/build/${VER}." --paginate \
+                   --jq '.[].ref' | sed -n "s|^refs/tags/build/${VER}\.\([0-9][0-9]*\)\$|\1|p" | sort -n | tail -1)
+          N=$(( ${last:-0} + 1 ))
+          if [ "$CLAIM" = true ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/build/${VER}.${N}" -f "sha=${GITHUB_SHA}" >/dev/null \
+              || { echo "::error::build/${VER}.${N} could not be claimed (another build took it?); run the build again"; exit 1; }
+            echo "Claimed build/${VER}.${N}"
+          else
+            echo "Pull request: would be ${VER}.${N} (not claimed)"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "build=${N}" >> "$GITHUB_OUTPUT"
+          echo "### NextBSD ${VER}.${N}" >> "$GITHUB_STEP_SUMMARY"
+
   package:
     name: package (${{ matrix.arch }})
+    needs: number
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -76,7 +117,7 @@ jobs:
           gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
             --pattern "nextbsd-kernel-${ARCH}.tar.gz" --dir art --clobber
           # The kernel's version (kern.osrelease, e.g. 27.0.0): the first
-          # part of every package's version, 27.0.0.<run_number>
+          # part of every package's version, 27.1.0.<build>
           # (nextbsd/nextbsd#536).
           gh release download "$BUILD_RELEASE" -R nextbsd/nextbsd-kernel \
             --pattern KERNEL-VERSION --dir art --clobber
@@ -196,9 +237,9 @@ jobs:
             # below, so a repo that can't install itself fails CI instead of
             # shipping (nextbsd#370). Both run on PRs too (publish does not).
             # NBBUILD: this run's number, the <build> in every package's
-            # version 27.0.0.<build> and SystemVersion.plist's
+            # version 27.1.0.<build> and SystemVersion.plist's
             # ProductBuildVersion (nextbsd/nextbsd#536).
-            ARCH=${{ matrix.arch }} NBBUILD=${{ github.run_number }} sh scripts/build.sh
+            ARCH=${{ matrix.arch }} NBVERSION=${{ needs.number.outputs.version }} NBBUILD=${{ needs.number.outputs.build }} sh scripts/build.sh
             ARCH=${{ matrix.arch }} CHANNEL=${{ env.CHANNEL }} sh scripts/install-test.sh
             # copyback rsyncs the whole work dir back to the runner, and only
             # out/repo is needed (publish). The staged trees and artifacts are
