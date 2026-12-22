@@ -72,8 +72,8 @@ mkdir -p out/repo
 # ships), not the VM's own pkg: only NextBSD's pkg knows the NextBSD ABI
 # (nextbsd-contrib src/pkg, patch 0005). The VM is amd64 whatever ${ARCH} is,
 # so the workflow always fetches the amd64 artifact as art/tool/; pkg-static
-# is fully static and built against the releng/15.1 base, so it runs on this
-# 15.1 VM. NextBSD's pkg reads /private/etc/pkg.conf and /private/etc/pkg/,
+# is fully static and built against the releng/15.2 base, so it runs on this
+# 15.2 VM. NextBSD's pkg reads /private/etc/pkg.conf and /private/etc/pkg/,
 # which the VM doesn't have, so it gets an explicit empty config (-C) and repo
 # directory (-R) instead and never falls back to a default path.
 mkdir -p tool/root tool/repos
@@ -198,8 +198,8 @@ mkdir -p stage/compat
 tar -C stage/compat -xzf "art/nextbsd-base-${ARCH}.tar.gz"
 # The FreeBSD release the base is built from, for SystemVersion.plist's
 # FreeBSDRelease (nextbsd/nextbsd#793): the compat world's own
-# freebsd-version, which its build stamps from FREEBSD_BRANCH (releng/15.1 ->
-# 15.1-RELEASE-pN), without the patch level. Taking it from the world itself
+# freebsd-version, which its build stamps from FREEBSD_BRANCH (releng/15.2 ->
+# 15.2-RELEASE-pN), without the patch level. Taking it from the world itself
 # means the key and `freebsd-version -u` can't disagree, and a base move
 # (releng/15.2) changes both in the same build, never by hand.
 NBFREEBSDRELEASE=$(sed -n 's/^USERLAND_VERSION="\(.*\)"$/\1/p' stage/compat/bin/freebsd-version 2>/dev/null | head -1)
