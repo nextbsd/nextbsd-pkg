@@ -208,15 +208,17 @@ if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
     tr -d ' \t\n' < "$OVR" | grep -q "<key>$l</key><dict><key>Disabled</key><false/></dict>" \
       || { echo "FAIL: $l is not enabled in $OVR" >&2; cat "$OVR" >&2; exit 1; }
   done
+  tr -d ' \t\n' < "$OVR" | grep -q "<key>org.nextbsd.getty.screen</key><dict><key>Disabled</key><true/></dict>" \
+    || { echo "FAIL: org.nextbsd.getty.screen (the screen's text login) is not disabled in $OVR" >&2; cat "$OVR" >&2; exit 1; }
   if $PKG query '%Fp' NextBSD-desktop-apps | grep -q '^/etc/'; then
     echo "FAIL: NextBSD-desktop-apps owns files in /etc (they are nextbsd-overlays'):" >&2
     $PKG query '%Fp' NextBSD-desktop-apps | grep '^/etc/' >&2; exit 1
   fi
-  echo "OK (${ARCH}): NextBSD-desktop-apps enabled WindowServer and loginwindow at boot"
+  echo "OK (${ARCH}): NextBSD-desktop-apps enabled WindowServer and loginwindow at boot, and disabled the screen's text login"
   # Its pre-deinstall takes the overrides out again (vital, hence -f);
   # /etc/pam.d/loginwindow stays, it is the admin's.
   $PKG delete -fy NextBSD-desktop NextBSD-desktop-apps
-  for l in org.nextbsd.WindowServer org.nextbsd.loginwindow; do
+  for l in org.nextbsd.WindowServer org.nextbsd.loginwindow org.nextbsd.getty.screen; do
     if grep -q "<key>$l</key>" "$OVR"; then echo "FAIL: $l still in $OVR after pkg delete" >&2; cat "$OVR" >&2; exit 1; fi
   done
   [ ! -e "$ROOT/System/Library/LaunchDaemons/org.nextbsd.loginwindow.plist" ] \

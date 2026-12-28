@@ -1082,8 +1082,13 @@ end
 
 -- Boot into the graphical login: enable org.nextbsd.WindowServer and
 --    org.nextbsd.loginwindow in launchd's overrides database, as
---    `launchctl load -w` does. First install only: an upgrade keeps what
---    the admin chose.
+--    `launchctl load -w` does, and disable org.nextbsd.getty.screen, the
+--    text login on the screen, as `launchctl unload -w` does: on a desktop
+--    the screen belongs to the graphical login, as a Mac's console getty
+--    is off. A getty started on ttyv0 while WindowServer holds it revoke()s
+--    the VT under it (nextbsd/nextbsd#1114). org.nextbsd.getty, the serial
+--    console login (CI's, a server's), is left alone. First install only:
+--    an upgrade keeps what the admin chose.
 if pkg_upgrade then
   return
 end
@@ -1107,16 +1112,16 @@ if s:sub(1, 6) == "bplist" then
   return
 end
 s = s:gsub("<dict/>", "<dict>\n</dict>", 1)
-local function enable(s, label)
+local function set_disabled(s, label, v)
   local k = "<key>" .. label .. "</key>"
   local _, j = s:find(k, 1, true)
   if j ~= nil then
     local ds, de = s:find("<dict>.-</dict>", j + 1)
     if ds ~= nil then
       local d = s:sub(ds, de)
-      local nd, n = d:gsub("(<key>Disabled</key>%s*)<%a+/>", "%1<false/>")
+      local nd, n = d:gsub("(<key>Disabled</key>%s*)<%a+/>", "%1<" .. v .. "/>")
       if n == 0 then
-        nd = d:sub(1, -8) .. "\t<key>Disabled</key>\n\t\t<false/>\n\t</dict>"
+        nd = d:sub(1, -8) .. "\t<key>Disabled</key>\n\t\t<" .. v .. "/>\n\t</dict>"
       end
       return s:sub(1, ds - 1) .. nd .. s:sub(de + 1)
     end
@@ -1128,10 +1133,11 @@ local function enable(s, label)
     if a == nil then break end
     last, p = a, a + 1
   end
-  return s:sub(1, last - 1) .. "\t" .. k .. "\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<false/>\n\t</dict>\n" .. s:sub(last)
+  return s:sub(1, last - 1) .. "\t" .. k .. "\n\t<dict>\n\t\t<key>Disabled</key>\n\t\t<" .. v .. "/>\n\t</dict>\n" .. s:sub(last)
 end
-s = enable(s, "org.nextbsd.WindowServer")
-s = enable(s, "org.nextbsd.loginwindow")
+s = set_disabled(s, "org.nextbsd.WindowServer", "false")
+s = set_disabled(s, "org.nextbsd.loginwindow", "false")
+s = set_disabled(s, "org.nextbsd.getty.screen", "true")
 mkdirp(dir)
 local out = io.open(ovr .. ".new", "w")
 if out == nil then
@@ -1145,9 +1151,10 @@ pkg.print_msg("NextBSD-desktop-apps: the graphical login starts at the next boot
 LUA
   cat > "$DESKTOPAPPSMETA/pkg-pre-deinstall.lua" <<'LUA'
 -- NextBSD-desktop-apps pre-deinstall (nextbsd/nextbsd#676): take
--- org.nextbsd.WindowServer and org.nextbsd.loginwindow out of launchd's
--- overrides database again. Not on an upgrade. Their plists go with the
--- package, so getty has ttyv0 back at the next boot. /etc/pam.d/loginwindow
+-- org.nextbsd.WindowServer, org.nextbsd.loginwindow and
+-- org.nextbsd.getty.screen out of launchd's overrides database again. Not
+-- on an upgrade. Their plists go with the package, and the screen getty's
+-- own plist enables it, so getty has ttyv0 back at the next boot. /etc/pam.d/loginwindow
 -- stays: it is the admin's.
 if pkg_upgrade then
   return
@@ -1171,7 +1178,8 @@ local function drop(s, label)
   if s:sub(de + 1, de + 1) == "\n" then de = de + 1 end
   return s:sub(1, i - 1) .. s:sub(de + 1)
 end
-local n = drop(drop(s, "org.nextbsd.WindowServer"), "org.nextbsd.loginwindow")
+local n = drop(drop(drop(s, "org.nextbsd.WindowServer"), "org.nextbsd.loginwindow"),
+               "org.nextbsd.getty.screen")
 if n ~= s then
   local out = io.open(ovr .. ".new", "w")
   if out ~= nil then
