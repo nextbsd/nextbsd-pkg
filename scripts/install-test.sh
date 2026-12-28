@@ -119,7 +119,15 @@ for c in continuous beta release; do
   grep -qF "releases/download/$c-\${MACHINE}\"" "$ROOT$f" || { echo "FAIL: $f does not point at $c-\${MACHINE}" >&2; exit 1; }
 done
 
-echo "OK (${ARCH}): NextBSD-server installs cleanly; launchd + all deps present; sudo is setuid"
+# No boot splash on a Server (nextbsd/nextbsd#1136): the loader boots
+# text unless a loader.conf.d file sets boot_splash="YES", and only
+# NextBSD-bootloader-splash, which the desktop packages require, does.
+! $PKG info -e NextBSD-bootloader-splash || { echo "FAIL: NextBSD-server installed NextBSD-bootloader-splash (a Server boots text)" >&2; exit 1; }
+if grep -ls '^[[:space:]]*boot_splash[[:space:]]*=' "$ROOT"/boot/loader.conf "$ROOT"/boot/loader.conf.d/*.conf 2>/dev/null; then
+  echo "FAIL: a NextBSD-server file sets boot_splash (above); a Server boots text" >&2; exit 1
+fi
+
+echo "OK (${ARCH}): NextBSD-server installs cleanly; launchd + all deps present; sudo is setuid; no boot splash"
 rm -rf "$ROOT"
 
 # 4. The optional display packages pull in only what they need (pkg#34,
@@ -215,6 +223,16 @@ if ls "$REPO"/NextBSD-desktop-[0-9]*.pkg >/dev/null 2>&1; then
     $PKG query '%Fp' NextBSD-desktop-apps | grep '^/etc/' >&2; exit 1
   fi
   echo "OK (${ARCH}): NextBSD-desktop-apps enabled WindowServer and loginwindow at boot, and disabled the screen's text login"
+  # The desktop turns the boot splash on (nextbsd/nextbsd#1136), with one
+  # file, the only one that sets boot_splash (loader.conf.d is read in
+  # unsorted readdir order).
+  SPLASHCONF=/boot/loader.conf.d/bootsplash-enable.conf
+  _owner=$($PKG which -q "$SPLASHCONF" || true)
+  [ "${_owner%-[0-9]*}" = NextBSD-bootloader-splash ] || { echo "FAIL: $SPLASHCONF is owned by '${_owner}', not NextBSD-bootloader-splash" >&2; exit 1; }
+  grep -qx 'boot_splash="YES"' "$ROOT$SPLASHCONF" || { echo "FAIL: $SPLASHCONF does not set boot_splash=\"YES\"" >&2; exit 1; }
+  _setters=$(grep -ls '^[[:space:]]*boot_splash[[:space:]]*=' "$ROOT"/boot/loader.conf "$ROOT"/boot/loader.conf.d/*.conf 2>/dev/null | wc -l | tr -d ' ')
+  [ "$_setters" = 1 ] || { echo "FAIL: $_setters loader.conf files set boot_splash; only $SPLASHCONF may" >&2; exit 1; }
+  echo "OK (${ARCH}): NextBSD-desktop turns the boot splash on ($SPLASHCONF, the only boot_splash setter)"
   # Its pre-deinstall takes the overrides out again (vital, hence -f);
   # /etc/pam.d/loginwindow stays, it is the admin's.
   $PKG delete -fy NextBSD-desktop NextBSD-desktop-apps

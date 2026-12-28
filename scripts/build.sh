@@ -278,6 +278,26 @@ _mscripts=$BOOTMETA
 mkpkg NextBSD-bootloader stage/bootloader "NextBSD boot loader" ""
 _mscripts=
 
+# --- 1a. NextBSD-bootloader-splash: the graphical boot is opt-in (nextbsd/nextbsd#1136, E93) ---
+# The boot splash belongs to the desktop, not to base: the loader
+# (nextbsd-freebsd-compat patch 0029) boots text unless loader.conf sets
+# boot_splash="YES", as boot.efi reads com.apple.Boot.plist. Data only, like
+# NextBSD-bootloader-gershwin below: exactly one file,
+# /boot/loader.conf.d/bootsplash-enable.conf. It must stay the ONLY file
+# anywhere that sets boot_splash: the loader reads loader.conf.d in unsorted
+# readdir order (config.lua), so a second setter would race it. Base
+# nextbsd.conf (nextbsd-overlays) never sets it. The packages that bring a
+# display server require it (NextBSD-desktop-apps, and
+# NextBSD-bootloader-gershwin for Gershwin images); NextBSD-server never
+# does, so a Server boots to a muted text console. `pkg delete -f` gives a
+# text boot next time. The loader change and this package ship in the same
+# snapshot, so a Desktop install never boots once without its splash.
+mkdir -p stage/bootloader-splash/boot/loader.conf.d
+printf 'boot_splash="YES"\n' > stage/bootloader-splash/boot/loader.conf.d/bootsplash-enable.conf
+chown -R 0:0 stage/bootloader-splash
+chmod 0644 stage/bootloader-splash/boot/loader.conf.d/bootsplash-enable.conf
+mkpkg NextBSD-bootloader-splash stage/bootloader-splash "NextBSD graphical boot (the boot splash)" "$(dep NextBSD-bootloader)"
+
 # --- 1b. NextBSD-bootloader-gershwin: the grey boot splash (nextbsd-pkg#45, E19 B2) ---
 # Data only, written here like NextBSD-server's SystemVersion.plist. It
 # ships exactly one file, /boot/loader.conf.d/bootsplash.conf, which sets the
@@ -287,12 +307,13 @@ _mscripts=
 # order (config.lua), so a second setter would race it. Base nextbsd.conf
 # (nextbsd-overlays) never sets it. Gershwin images install this package by
 # name; it is optional and NOT in NextBSD-server. `pkg delete` reverts to
-# black on the next boot.
+# black on the next boot. It requires NextBSD-bootloader-splash: a grey
+# splash needs the splash turned on (nextbsd/nextbsd#1136).
 mkdir -p stage/bootloader-gershwin/boot/loader.conf.d
 printf 'bootsplash_style="grey"\n' > stage/bootloader-gershwin/boot/loader.conf.d/bootsplash.conf
 chown -R 0:0 stage/bootloader-gershwin
 chmod 0644 stage/bootloader-gershwin/boot/loader.conf.d/bootsplash.conf
-mkpkg NextBSD-bootloader-gershwin stage/bootloader-gershwin "NextBSD grey boot splash for Gershwin" "$(dep NextBSD-bootloader)"
+mkpkg NextBSD-bootloader-gershwin stage/bootloader-gershwin "NextBSD grey boot splash for Gershwin" "$(dep2 NextBSD-bootloader NextBSD-bootloader-splash)"
 
 # The trusted certificates (nextbsd/nextbsd-overlays#43). This package brings
 # /usr/share/certs, but programs read /etc/ssl (cert.pem, certs/), which
@@ -1219,7 +1240,7 @@ LUA
   mkpkg NextBSD-desktop-apps stage/desktop "NextBSD desktop apps" \
     "$(deps NextBSD-freebsd-compat NextBSD-userland NextBSD-displayserver-support NextBSD-xlibs \
             NextBSD-mesa NextBSD-mesa-x11 NextBSD-xlibre NextBSD-gnustep-support NextBSD-printing-support \
-            NextBSD-gnustep)"
+            NextBSD-gnustep NextBSD-bootloader-splash)"
   _mconfig= _mscripts=
   DESKTOPMETA=$(mktemp -d /tmp/desktop-meta.XXXXXX)
   deps NextBSD-server NextBSD-gnustep NextBSD-desktop-apps NextBSD-toolchain | metapkg NextBSD-desktop "NextBSD desktop" \
