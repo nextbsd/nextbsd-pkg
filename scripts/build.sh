@@ -252,7 +252,31 @@ mkdir -p stage/bootloader
 mv stage/compat/boot stage/bootloader/boot
 echo "=== NextBSD-bootloader: /boot from the base artifact ==="
 ( cd stage/bootloader && find . \( -type f -o -type l \) | sort )
+# The firmware starts the copy of loader.efi on the EFI partition
+# (EFI/BOOT/BOOTX64.EFI), not /boot/loader.efi, so a new loader only counts
+# once it is copied there (E93, nextbsd/nextbsd#1060). An upgrade into a boot
+# environment (pkg upgrade or Software Update on ZFS) copies it at
+# bootenv-update commit. This post-install script covers an upgrade in place,
+# where pkg's root is the running system (UFS installs, NEXTBSD_PKG_IN_PLACE):
+# it asks the running system's bootenv-update to copy the new loader to the
+# EFI partition of each disk / lives on. Never under pkg -r: that root is a
+# boot environment being made (commit copies its loader) or an image being
+# assembled, whose loader must not reach this computer's disks. A
+# bootenv-update older than its loader subcommand (the first upgrade that
+# brings it) prints its usage and changes nothing.
+BOOTMETA=$(mktemp -d /tmp/bootloader-meta.XXXXXX)
+cat > "$BOOTMETA/pkg-post-install.lua" <<'LUA'
+-- Copy the new loader to the EFI partitions (nextbsd/nextbsd#1060, E93).
+local helper = "/usr/libexec/nextbsd/bootenv-update"
+if pkg_rootdir == "/" and pkg.stat(helper) ~= nil then
+  if pkg.exec({ helper, "loader" }) == nil then
+    pkg.print_msg("NextBSD-bootloader: the EFI partition still has the old loader. To copy the new one: " .. helper .. " loader")
+  end
+end
+LUA
+_mscripts=$BOOTMETA
 mkpkg NextBSD-bootloader stage/bootloader "NextBSD boot loader" ""
+_mscripts=
 
 # --- 1b. NextBSD-bootloader-gershwin: the grey boot splash (nextbsd-pkg#45, E19 B2) ---
 # Data only, written here like NextBSD-server's SystemVersion.plist. It
